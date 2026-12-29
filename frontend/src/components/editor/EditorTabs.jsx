@@ -1,16 +1,28 @@
+import { useEffect, useRef, useState } from 'react';
 import { GoPencil, GoX } from 'react-icons/go';
 import { VscOpenPreview, VscSplitHorizontal, VscTypeHierarchySub } from 'react-icons/vsc';
 import useEditorStore from '../../store/editorStore';
 import useAuthStore from '../../store/authStore';
 import LangDot from '../ui/LangDot';
 import Avatar from '../ui/Avatar';
+import DropdownMenu from '../ui/DropdownMenu';
+import { copyText } from '../../lib/browser';
 import { MOD } from '../ui/Shortcut';
 import { previewTarget, graphable } from './PreviewPane';
 
+const overRight = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return e.clientX > r.left + r.width / 2;
+};
+
 export default function EditorTabs() {
-  const { files, openFiles, activeFileId, activeFile, openFile, closeFile, fileStatus, presence, rightPane, setRightPane, inkMode, toggleInk } = useEditorStore();
+  const { files, openFiles, activeFileId, activeFile, openFile, closeFile, fileStatus, presence, rightPane, setRightPane, inkMode, toggleInk, closeTabs, reopenTab, moveTab, closedFiles } = useEditorStore();
   const userId = useAuthStore((s) => s.user?.id);
   const watchResults = useEditorStore((s) => s.watchResults);
+  const [dragging, setDragging] = useState(null); // id of the tab being dragged
+  const activeTab = useRef(null);
+  // With many tabs open, bring the one you're in into view
+  useEffect(() => { activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [activeFileId]);
 
   if (openFiles.length === 0) return null;
   const previewFile = previewTarget(activeFile, files, rightPane?.fileId);
@@ -25,6 +37,11 @@ export default function EditorTabs() {
           return (
             <div
               key={file.id}
+              ref={active ? activeTab : undefined}
+              draggable
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDragging(file.id); }}
+              onDragEnd={() => setDragging(null)}
+              onDragOver={(e) => { if (dragging) { e.preventDefault(); if (dragging !== file.id) moveTab(dragging, overRight(e) ? openFiles[openFiles.indexOf(file) + 1]?.id : file.id); } }}
               role="tab"
               aria-selected={active}
               tabIndex={0}
@@ -38,7 +55,7 @@ export default function EditorTabs() {
               }}
               // Middle-click closes, like a browser tab
               onAuxClick={(e) => e.button === 1 && closeFile(file.id)}
-              className={`group relative flex min-w-0 max-w-[220px] shrink-0 cursor-pointer select-none items-center gap-2 border-r border-line pl-3 pr-1.5 text-body-sm transition-colors ${
+              className={`${dragging === file.id ? 'opacity-50' : ''} group relative flex min-w-0 max-w-[220px] shrink-0 cursor-pointer select-none items-center gap-2 border-r border-line pl-3 pr-1.5 text-body-sm transition-colors ${
                 active
                   ? 'bg-canvas text-ink before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-brand'
                   : 'border-b text-ink-muted hover:bg-canvas hover:text-ink'
@@ -127,6 +144,17 @@ export default function EditorTabs() {
         >
           <VscSplitHorizontal size={16} />
         </button>
+        <DropdownMenu
+          label="Tab actions"
+          buttonClassName="h-7 w-7"
+          items={[
+            { label: 'Close other tabs', hidden: openFiles.length < 2, onSelect: () => closeTabs(openFiles.filter((f) => f.id !== activeFileId).map((f) => f.id)) },
+            { label: 'Close tabs to the right', hidden: openFiles.at(-1)?.id === activeFileId, onSelect: () => closeTabs(openFiles.slice(openFiles.findIndex((f) => f.id === activeFileId) + 1).map((f) => f.id)) },
+            { label: 'Close all tabs', onSelect: () => closeTabs(openFiles.map((f) => f.id)) },
+            { label: 'Reopen closed tab', hidden: !closedFiles.some((id) => files.some((f) => f.id === id)), onSelect: reopenTab },
+            { label: 'Copy file path', hidden: !activeFile, onSelect: () => copyText(activeFile.path.slice(1), 'Path copied') },
+          ]}
+        />
       </div>
     </div>
   );

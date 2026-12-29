@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { GoCommentDiscussion } from 'react-icons/go';
+import { GoCommentDiscussion, GoTrash } from 'react-icons/go';
 import { supabase } from '../../lib/supabase';
 import useEditorStore from '../../store/editorStore';
 import { toast } from '../../store/toastStore';
 import Avatar from '../ui/Avatar';
+import ConfirmDialog from '../ui/ConfirmDialog';
 import MentionTextarea, { withMentions } from '../ui/MentionTextarea';
 import ToggleGroup from '../ui/ToggleGroup';
 import { socketService } from '../../services/socketService';
@@ -44,13 +45,17 @@ function ViewerChat({ workspaceId }) {
 const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
+const PAGE = 100; // EditorPage loads the newest 100
+
 // Workspace chat. Messages arrive through Supabase Realtime (subscribed in EditorPage).
 export default function ChatPanel({ workspaceId, userId, people, canEdit }) {
   const { polls, setPolls, votes, setVotes } = usePolls(workspaceId);
   const [composing, setComposing] = useState(false);
   const [recording, setRecording] = useState(false);
   const messages = useEditorStore((s) => s.messages);
-  const addMessage = useEditorStore((s) => s.addMessage);
+  const { addMessage, addOlderMessages, removeMessage } = useEditorStore.getState();
+  const [older, setOlder] = useState('more'); // 'more' | 'loading' | 'none'
+  const [deleting, setDeleting] = useState(null);
   const spectators = useEditorStore((s) => s.spectators);
   const viewerCount = useEditorStore((s) => s.viewerChat.length);
   const [room, setRoom] = useState('team');
@@ -59,11 +64,35 @@ export default function ChatPanel({ workspaceId, userId, people, canEdit }) {
   const names = people.map((p) => p.name);
   const personOf = (id) => people.find((p) => p.id === id) || { name: 'Someone' };
 
-  // Stay pinned to the newest message
+  // Stay pinned to the newest message (not when older ones load above)
+  const newest = messages[messages.length - 1]?.id;
   useEffect(() => {
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, polls.length]);
+  }, [newest, polls.length]);
+
+  const loadOlder = async () => {
+    setOlder('loading');
+    const { data, error } = await supabase.from('messages').select('*').eq('workspace_id', workspaceId)
+      .lt('created_at', messages[0].created_at).order('created_at', { ascending: false }).limit(PAGE);
+    if (error) {
+      setOlder('more');
+      return toast(error.message, { tone: 'error' });
+    }
+    const el = list.current;
+    const fromEnd = el.scrollHeight - el.scrollTop;
+    addOlderMessages(data.reverse());
+    setOlder(data.length < PAGE ? 'none' : 'more');
+    requestAnimationFrame(() => { el.scrollTop = el.scrollHeight - fromEnd; }); // keep your place
+  };
+  const confirmDelete = async () => {
+    const message = deleting;
+    setDeleting(null);
+    // select: row security skips rows you can't delete without an error
+    const { data, error } = await supabase.from('messages').delete().eq('id', message.id).select('id');
+    if (error || !data.length) return toast(error?.message || "Couldn't delete that message", { tone: 'error' });
+    removeMessage(message.id);
+  };
 
   const vote = async (poll, choice) => {
     setVotes((v) => [...v.filter((x) => !(x.poll_id === poll.id && x.user_id === userId)), { poll_id: poll.id, user_id: userId, choice }]);
@@ -114,6 +143,13 @@ export default function ChatPanel({ workspaceId, userId, people, canEdit }) {
             <p className="mt-3 text-body-sm text-ink-muted">Say hello. Type @ to mention someone.</p>
           </li>
         )}
+        {messages.length >= PAGE && older !== 'none' && (
+          <li className="text-center">
+            <button type="button" onClick={loadOlder} disabled={older === 'loading'} className="text-label-sm text-brand-fg hover:underline">
+              {older === 'loading' ? 'Loading…' : 'Show older messages'}
+            </button>
+          </li>
+        )}
         {feed.map((m, i) => {
           const prev = feed[i - 1];
           const newDay = !prev || day(prev.created_at) !== day(m.created_at);
@@ -123,7 +159,7 @@ export default function ChatPanel({ workspaceId, userId, people, canEdit }) {
           return (
             <li key={m.id}>
               {newDay && <p className="my-3 text-center text-label-sm text-ink-subtle">{day(m.created_at)}</p>}
-              <div className={`flex gap-2.5 ${grouped ? '' : 'pt-2'}`}>
+              <div className={`group relative flex gap-2.5 ${grouped ? '' : 'pt-2'}`}>
                 {grouped ? <span className="w-6 shrink-0" /> : <Avatar name={person.name} id={m.user_id} src={person.avatar_url} size={24} />}
                 <div className="min-w-0 flex-1">
                   {!grouped && (
@@ -143,6 +179,17 @@ export default function ChatPanel({ workspaceId, userId, people, canEdit }) {
                     </>
                   )}
                 </div>
+                {m.user_id === userId && !m.poll && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleting(m)}
+                    aria-label="Delete message"
+                    title="Delete message"
+                    className="icon-btn absolute right-0 top-0 h-6 w-6 bg-canvas opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  >
+                    <GoTrash size={12} />
+                  </button>
+                )}
               </div>
             </li>
           );
@@ -161,6 +208,9 @@ export default function ChatPanel({ workspaceId, userId, people, canEdit }) {
           </div>
         )}
       </div>
+      <ConfirmDialog isOpen={!!deleting} onClose={() => setDeleting(null)} onConfirm={confirmDelete} title="Delete this message?">
+        It's removed for everyone. This can't be undone.
+      </ConfirmDialog>
       <VideoRecorder isOpen={recording} onClose={() => setRecording(false)} workspaceId={workspaceId} userId={userId} onSent={(m) => addMessage(m, false)} />
       <PollComposer isOpen={composing} onClose={() => setComposing(false)} workspaceId={workspaceId} userId={userId} onCreated={(p) => setPolls((list) => [...list.filter((x) => x.id !== p.id), p])} />
       </>

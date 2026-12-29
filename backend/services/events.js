@@ -22,6 +22,15 @@ export async function notify({ userId, actorId, workspaceId, type, body, link })
   if (error) console.error('Notification failed:', error.message);
 }
 
+// The same notification for several people at once
+export async function notifyAll(userIds, { actorId, workspaceId, type, body, link }) {
+  if (!userIds.length) return;
+  const { error } = await supabaseAdmin.from('notifications').insert(userIds.map((id) => ({
+    user_id: id, actor_id: actorId, workspace_id: workspaceId, type, body, link,
+  })));
+  if (error) console.error('Notifications failed:', error.message);
+}
+
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // Email through Resend when RESEND_API_KEY is set; otherwise a no-op.

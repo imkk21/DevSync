@@ -46,14 +46,15 @@ async function replaceInFile(fileId, query, replace, options) {
   return matches.error ? 0 : matches.length;
 }
 
-export default function SearchPanel({ readOnly }) {
+// preset: a regular expression to start with (the "Find every TODO" command)
+export default function SearchPanel({ readOnly, preset = '' }) {
   const files = useEditorStore((s) => s.files);
   const contentOf = useEditorStore((s) => s.contentOf);
   const revealAt = useEditorStore((s) => s.revealAt);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(preset);
   const [replace, setReplace] = useState('');
   const [showReplace, setShowReplace] = useState(false);
-  const [options, setOptions] = useState({ caseSensitive: false, regex: false, wholeWord: false });
+  const [options, setOptions] = useState({ caseSensitive: !!preset, regex: !!preset, wholeWord: false });
   const [collapsed, setCollapsed] = useState({});
   const [busy, setBusy] = useState(false);
   const deferredQuery = useDeferredValue(query);

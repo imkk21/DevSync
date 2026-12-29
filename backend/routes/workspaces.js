@@ -13,7 +13,10 @@ import { getInsights } from '../controllers/peopleController.js';
 import { getWebhook, saveWebhook, deleteWebhook, callToken } from '../controllers/integrationsController.js';
 import { markSeen } from '../controllers/searchController.js';
 import { workspaceGithub, githubPush, githubPull, githubCreateRepo, githubUnlink } from '../controllers/githubController.js';
-import { getAppStatus, publishApp, unpublishApp } from '../controllers/appController.js';
+import {
+  getAppStatus, publishApp, unpublishApp, setAppOptions, listVersions, restoreAppVersion,
+  listPeople, setPerson, listAllRecords, clearRecords, announce,
+} from '../controllers/appController.js';
 
 const router = Router();
 
@@ -49,6 +52,14 @@ router.post('/:id/public', setPublicLink);
 router.get('/:id/app', getAppStatus);
 router.post('/:id/app', publishApp);
 router.delete('/:id/app', unpublishApp);
+router.patch('/:id/app', setAppOptions);
+router.get('/:id/app/versions', listVersions);
+router.post('/:id/app/versions/:versionId/restore', restoreAppVersion);
+router.get('/:id/app/people', listPeople);
+router.patch('/:id/app/people/:userId', setPerson);
+router.get('/:id/app/records', listAllRecords);
+router.delete('/:id/app/records', clearRecords);
+router.post('/:id/app/announce', announce);
 router.post('/:id/checkpoint', createCheckpoint);
 router.post('/:id/invite', inviteMember);
 router.get('/:id/invites', listInvites);

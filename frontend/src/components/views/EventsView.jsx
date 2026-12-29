@@ -1,69 +1,62 @@
 import { useEffect, useState } from 'react';
-import { GoCalendar, GoCheck, GoDownload, GoPlus, GoTrash } from 'react-icons/go';
+import { GoCalendar, GoCheck, GoDownload, GoPencil, GoPlus, GoTrash } from 'react-icons/go';
 import { supabase } from '../../lib/supabase';
 import { toast } from '../../store/toastStore';
+import { endOf, icsFor } from '../../lib/calendar';
+import { saveAs } from '../../lib/browser';
 import Avatar from '../ui/Avatar';
 import Button from '../ui/Button';
+import ConfirmDialog from '../ui/ConfirmDialog';
 import Modal from '../ui/Modal';
 import Input from '../ui/Input';
 
 const DURATIONS = [30, 45, 60, 90, 120, 180];
-const endOf = (e) => (e.ends_at ? new Date(e.ends_at) : new Date(new Date(e.starts_at).getTime() + 60 * 60_000));
 const day = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const clock = (d) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-// A calendar file (.ics) any calendar app can import
-export function icsFor(event, url) {
-  const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
-  return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DevSync//Events//EN', 'BEGIN:VEVENT',
-    `UID:${event.id}@devsync`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(new Date(event.starts_at))}`, `DTEND:${stamp(endOf(event))}`,
-    `SUMMARY:${esc(event.title)}`, `DESCRIPTION:${esc(`${event.description || ''}\n\nJoin: ${url}`)}`, `URL:${url}`,
-    'END:VEVENT', 'END:VCALENDAR', '',
-  ].join('\r\n');
-}
+const downloadIcs = (event, workspaceId) => saveAs(`${event.title}.ics`, icsFor(event, `${window.location.origin}/editor/${workspaceId}`), 'text/calendar');
 
-function downloadIcs(event, workspaceId) {
-  const url = `${window.location.origin}/editor/${workspaceId}`;
-  const blob = new Blob([icsFor(event, url)], { type: 'text/calendar' });
-  const href = URL.createObjectURL(blob);
-  Object.assign(document.createElement('a'), { href, download: `${event.title.replace(/[^\w-]+/g, '-')}.ics` }).click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
-
-function NewEvent({ isOpen, onClose, workspaceId, userId, onCreated }) {
+// For a new event, or changing one. Mounted fresh each time it opens.
+function EventModal({ event, onClose, workspaceId, userId, onSaved }) {
   const soon = new Date(Date.now() + 60 * 60_000);
   soon.setMinutes(0, 0, 0);
   const local = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  const [title, setTitle] = useState('');
-  const [start, setStart] = useState(local(soon));
-  const [minutes, setMinutes] = useState(60);
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(event?.title || '');
+  const [start, setStart] = useState(local(event ? new Date(event.starts_at) : soon));
+  const [minutes, setMinutes] = useState(event ? Math.round((endOf(event) - new Date(event.starts_at)) / 60_000) : 60);
+  const [description, setDescription] = useState(event?.description || '');
+  const [weeks, setWeeks] = useState(1);
+  const lengths = DURATIONS.includes(minutes) ? DURATIONS : [...DURATIONS, minutes].sort((a, b) => a - b);
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
     if (!title.trim()) return toast('Give the event a name.');
     const starts = new Date(start);
     setBusy(true);
-    const { data, error } = await supabase.from('events').insert({
-      workspace_id: workspaceId, title: title.trim(), description: description.trim() || null,
-      starts_at: starts.toISOString(), ends_at: new Date(starts.getTime() + minutes * 60_000).toISOString(), created_by: userId,
-    }).select().single();
+    const fields = (from) => ({
+      title: title.trim(), description: description.trim() || null,
+      starts_at: from.toISOString(), ends_at: new Date(from.getTime() + minutes * 60_000).toISOString(),
+    });
+    const moved = event && starts.getTime() !== new Date(event.starts_at).getTime();
+    const { data, error } = event
+      ? await supabase.from('events').update({ ...fields(starts), ...(moved && { reminded: false }) }).eq('id', event.id).select()
+      : await supabase.from('events').insert(Array.from({ length: weeks }, (_, week) => {
+        const from = new Date(starts);
+        from.setDate(from.getDate() + week * 7); // same clock time even when the clocks change
+        return { ...fields(from), workspace_id: workspaceId, created_by: userId };
+      })).select();
     setBusy(false);
     if (error) return toast(error.message, { tone: 'error' });
-    onCreated(data);
-    setTitle('');
-    setDescription('');
+    onSaved(data);
     onClose();
   };
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen
       onClose={onClose}
-      title="New event"
+      title={event ? 'Change event' : 'New event'}
       description="Pairing sessions, workshops, office hours. Everyone in the workspace sees it and can say they're going."
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="event-form" loading={busy}>Create event</Button></>}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="event-form" loading={busy}>{event ? 'Save' : 'Create event'}</Button></>}
     >
       <form id="event-form" onSubmit={submit} className="space-y-4">
         <Input label="Name" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Friday pairing on the parser" />
@@ -75,10 +68,19 @@ function NewEvent({ isOpen, onClose, workspaceId, userId, onCreated }) {
           <label className="block">
             <span className="text-label-md text-ink">Length</span>
             <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="input mt-1.5">
-              {DURATIONS.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>)}
+              {lengths.map((m) => <option key={m} value={m}>{m < 60 || m % 30 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>)}
             </select>
           </label>
         </div>
+        {!event && (
+          <label className="block">
+            <span className="text-label-md text-ink">Repeat</span>
+            <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="input mt-1.5">
+              <option value={1}>Doesn't repeat</option>
+              {[2, 4, 6, 8, 12].map((n) => <option key={n} value={n}>Every week, {n} times</option>)}
+            </select>
+          </label>
+        )}
         <label className="block">
           <span className="text-label-md text-ink">Details <span className="font-normal text-ink-muted">(optional)</span></span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={5000} className="input input-multiline mt-1.5" />
@@ -91,7 +93,8 @@ function NewEvent({ isOpen, onClose, workspaceId, userId, onCreated }) {
 export default function EventsView({ workspaceId, userId, people, readOnly, onJoin }) {
   const [events, setEvents] = useState(null);
   const [rsvps, setRsvps] = useState([]);
-  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(null); // 'new', or the event being changed
+  const [deleting, setDeleting] = useState(null);
   const [showPast, setShowPast] = useState(false);
   const [, tick] = useState(0);
   const personOf = (id) => people.find((p) => p.id === id) || { id, name: 'Someone' };
@@ -131,7 +134,9 @@ export default function EventsView({ workspaceId, userId, people, readOnly, onJo
     if (res.error) toast(res.error.message, { tone: 'error' });
     else if (!going) toast("You're going. We'll remind you 15 minutes before.", { tone: 'success' });
   };
-  const remove = async (event) => {
+  const remove = async () => {
+    const event = deleting;
+    setDeleting(null);
     setEvents((list) => list.filter((e) => e.id !== event.id));
     const { error } = await supabase.from('events').delete().eq('id', event.id);
     if (error) toast(error.message, { tone: 'error' });
@@ -175,7 +180,12 @@ export default function EventsView({ workspaceId, userId, people, readOnly, onJo
                 {going.length} going
               </span>
             )}
-            {!readOnly && <button type="button" onClick={() => remove(e)} className="icon-btn ml-auto h-7 w-7" aria-label={`Delete ${e.title}`} title="Delete event"><GoTrash size={14} /></button>}
+            {!readOnly && (
+              <span className="ml-auto flex gap-1">
+                <button type="button" onClick={() => setEditing(e)} className="icon-btn h-7 w-7" aria-label={`Change ${e.title}`} title="Change event"><GoPencil size={14} /></button>
+                <button type="button" onClick={() => setDeleting(e)} className="icon-btn h-7 w-7" aria-label={`Delete ${e.title}`} title="Delete event"><GoTrash size={14} /></button>
+              </span>
+            )}
           </div>
         </div>
       </li>
@@ -190,7 +200,7 @@ export default function EventsView({ workspaceId, userId, people, readOnly, onJo
             <h2 className="text-headline-sm font-semibold text-ink">Events</h2>
             <p className="mt-1 text-body-sm text-ink-muted">Sessions held in this workspace. Reminders go out 15 minutes before.</p>
           </div>
-          {!readOnly && <Button onClick={() => setCreating(true)}><GoPlus size={16} /> New event</Button>}
+          {!readOnly && <Button onClick={() => setEditing('new')}><GoPlus size={16} /> New event</Button>}
         </div>
         {upcoming.length === 0 ? (
           <div className="card mt-6 flex flex-col items-center px-6 py-14 text-center">
@@ -205,7 +215,18 @@ export default function EventsView({ workspaceId, userId, people, readOnly, onJo
           </div>
         )}
       </div>
-      <NewEvent isOpen={creating} onClose={() => setCreating(false)} workspaceId={workspaceId} userId={userId} onCreated={(e) => setEvents((list) => [...(list || []).filter((x) => x.id !== e.id), e].sort((a, b) => a.starts_at.localeCompare(b.starts_at)))} />
+      {editing && (
+        <EventModal
+          event={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          workspaceId={workspaceId}
+          userId={userId}
+          onSaved={(saved) => setEvents((list) => [...(list || []).filter((x) => !saved.some((s) => s.id === x.id)), ...saved].sort((a, b) => a.starts_at.localeCompare(b.starts_at)))}
+        />
+      )}
+      <ConfirmDialog isOpen={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} title={`Delete ${deleting?.title}?`}>
+        It's removed for everyone, including who's going. This can't be undone.
+      </ConfirmDialog>
     </div>
   );
 }

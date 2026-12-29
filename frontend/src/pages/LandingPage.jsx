@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  GoArrowRight, GoCheckCircle, GoCode, GoFileDirectoryFill, GoPeople, GoPlay, GoShieldCheck, GoSync, GoZap,
+  GoArrowRight, GoBell, GoCheckCircle, GoCode, GoFileDirectoryFill, GoPeople, GoPlay, GoRocket, GoShieldCheck, GoSync, GoZap,
 } from 'react-icons/go';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
@@ -22,6 +22,13 @@ const FEATURES = [
   { icon: GoZap, title: 'Saved automatically', text: 'Files save to the cloud while you work. Close the tab and pick up exactly where you left off.' },
   { icon: GoShieldCheck, title: 'Private by default', text: 'Every workspace is isolated with row-level security. Only its members can see or change its files.' },
 ];
+
+const APP_POINTS = [
+  { icon: GoRocket, title: 'Publish in one click', text: "Your web page becomes an app at its own link. There's no server or database to set up." },
+  { icon: GoPeople, title: 'One shared list for everyone', text: 'People sign in, join, and see each other\'s changes the moment they happen.' },
+  { icon: GoBell, title: 'Reminders on their phones', text: 'Apps can remind the group before an event, a duty or a deadline.' },
+];
+const APP_TEMPLATES = ['Club events and sign-ups', 'Notices and polls', 'Group expenses', 'Duty rota'];
 
 const STEPS = [
   { title: 'Create a workspace', text: 'Name it and pick a language. DevSync sets up a starter file so you can run something right away.' },
@@ -284,6 +291,32 @@ export default function LandingPage() {
                 </div>
               </Reveal>
             ))}
+          </div>
+        </section>
+
+        {/* Group apps */}
+        <section id="group-apps" className="border-t border-line">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:px-8 lg:py-32">
+            <Reveal className="mx-auto max-w-2xl text-center">
+              <h2 className="text-headline-lg text-ink">Make an app for your group</h2>
+              <p className="mt-4 text-body-lg text-ink-muted">
+                Start from a template, change what you like, and share it with your club, class or flat.
+              </p>
+              <ul className="mt-6 flex flex-wrap justify-center gap-2">
+                {APP_TEMPLATES.map((t) => <li key={t} className="chip">{t}</li>)}
+              </ul>
+            </Reveal>
+            <div className="mt-14 grid gap-4 md:grid-cols-3">
+              {APP_POINTS.map(({ icon: Icon, title, text }, i) => (
+                <Reveal key={title} delay={i * 80}>
+                  <div className="card h-full p-6">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-md bg-brand-soft text-brand-fg"><Icon size={20} aria-hidden="true" /></span>
+                    <h3 className="mt-5 text-label-lg font-semibold text-ink">{title}</h3>
+                    <p className="mt-2 text-body-sm text-ink-muted">{text}</p>
+                  </div>
+                </Reveal>
+              ))}
+            </div>
           </div>
         </section>
 

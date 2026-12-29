@@ -14,6 +14,7 @@ import PortfolioFields from '../components/settings/PortfolioFields';
 import AccessibilityFields from '../components/settings/AccessibilityFields';
 import CalendarFields from '../components/settings/CalendarFields';
 import AppFields from '../components/settings/AppFields';
+import ExportFields from '../components/settings/ExportFields';
 import GitHubFields from '../components/settings/GitHubFields';
 import { isUploadedAvatar, removeOldAvatars } from '../lib/avatars';
 
@@ -126,6 +127,10 @@ export default function SettingsPage() {
 
           <Section title="Editor" description="Saved in this browser.">
             <EditorSettingsFields />
+          </Section>
+
+          <Section title="Your data" description="A zip with the files of every workspace you own, plus your messages, comments, tasks, events and flashcards.">
+            <ExportFields userId={user?.id} profile={profile} />
           </Section>
 
           <Section title="Delete account" description="Permanently deletes your account and every workspace you own. Workspaces shared with you stay with their owners.">

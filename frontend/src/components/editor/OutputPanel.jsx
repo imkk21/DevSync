@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { GoCheckCircle, GoChevronDown, GoChevronUp, GoCircleSlash, GoClock, GoCpu, GoXCircle } from 'react-icons/go';
+import { GoCheckCircle, GoChevronDown, GoChevronUp, GoCircleSlash, GoClock, GoCopy, GoCpu, GoDownload, GoXCircle } from 'react-icons/go';
 import useEditorStore from '../../store/editorStore';
 import LoadingSpinner from '../ui/LoadingSpinner';
 import Shortcut, { MOD } from '../ui/Shortcut';
 import useResizable from '../../hooks/useResizable';
 import TestsPanel from './TestsPanel';
 import RunsPanel from './RunsPanel';
+import { copyText, saveAs } from '../../lib/browser';
 
 const TABS = [
   { id: 'output', label: 'Output' },
@@ -13,6 +14,8 @@ const TABS = [
   { id: 'tests', label: 'Tests' },
   { id: 'runs', label: 'Runs' },
 ];
+
+const outputText = (o) => [o.compile_output, o.stdout, o.stderr].filter(Boolean).join('\n');
 
 function Status({ output }) {
   const ok = output.status?.id === 3;
@@ -120,9 +123,17 @@ export default function OutputPanel({ workspaceId, readOnly }) {
           )}
           <div className="flex items-center">
             {output && !isRunning && tab === 'output' && (
+              <>
+              {outputText(output) && (
+                <>
+                  <button type="button" onClick={() => copyText(outputText(output), 'Output copied')} className="icon-btn h-7 w-7" aria-label="Copy output" title="Copy output"><GoCopy size={14} /></button>
+                  <button type="button" onClick={() => saveAs('output.txt', outputText(output))} className="icon-btn hidden h-7 w-7 sm:inline-flex" aria-label="Download output" title="Download output"><GoDownload size={14} /></button>
+                </>
+              )}
               <button type="button" onClick={() => setOutput(null)} className="icon-btn h-7 w-7" aria-label="Clear output" title="Clear output">
                 <GoCircleSlash size={14} />
               </button>
+              </>
             )}
             <button
               type="button"

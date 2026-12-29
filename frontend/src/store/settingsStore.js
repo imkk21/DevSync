@@ -7,6 +7,9 @@ export const EDITOR_DEFAULTS = {
   wordWrap: false,
   minimap: false,
   lineNumbers: true,
+  stickyScroll: false, // keep the current function's first line in view
+  ligatures: true, // => drawn as one arrow
+  showWhitespace: false,
   formatOnSave: false,
   vim: false,
   authorship: false, // colour each line by who wrote it

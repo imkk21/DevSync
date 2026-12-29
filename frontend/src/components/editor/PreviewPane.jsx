@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { GoCircleSlash, GoSync, GoX } from 'react-icons/go';
+import { GoCircleSlash, GoDeviceMobile, GoSync, GoX } from 'react-icons/go';
 import useEditorStore from '../../store/editorStore';
 import useThemeStore from '../../store/themeStore';
 import { buildHtmlPreview, callGraph, definitions } from '../../lib/workspaceFiles';
@@ -97,6 +97,7 @@ export default function PreviewPane({ file, onClose, graph = false }) {
   const [doc, setDoc] = useState('');
   const [logs, setLogs] = useState([]);
   const [reloads, setReloads] = useState(0);
+  const [phone, setPhone] = useState(false); // show the page as wide as a phone
   const frame = useRef(null);
   const graphTargets = useRef({});
 
@@ -118,7 +119,7 @@ export default function PreviewPane({ file, onClose, graph = false }) {
         return;
       }
       const byPath = new Map(files.filter((f) => !f.is_folder).map((f) => [f.path, f.id]));
-      setDoc(buildHtmlPreview(file.path, text, (p) => (byPath.has(p) ? contentOf(byPath.get(p)) : undefined)));
+      setDoc(buildHtmlPreview(file.path, text, (p) => (byPath.has(p) ? contentOf(byPath.get(p)) : undefined), theme === 'dark'));
       setLogs([]);
     }, 300);
     return () => {
@@ -144,6 +145,11 @@ export default function PreviewPane({ file, onClose, graph = false }) {
         <span className="truncate text-label-md text-ink">{kind === 'graph' ? 'Call graph' : 'Preview'}</span>
         <span className="truncate text-label-sm text-ink-subtle">{file.name}</span>
         <div className="ml-auto flex items-center">
+          {kind === 'html' && (
+            <button type="button" onClick={() => setPhone((p) => !p)} aria-pressed={phone} className={`icon-btn hidden h-7 w-7 md:inline-flex ${phone ? 'bg-brand-soft text-brand-fg' : ''}`} aria-label="Phone size" title="See it at phone size">
+              <GoDeviceMobile size={14} />
+            </button>
+          )}
           {kind === 'html' && (
             <button type="button" onClick={() => setReloads((n) => n + 1)} className="icon-btn h-7 w-7" aria-label="Reload preview" title="Reload preview">
               <GoSync size={14} />
@@ -189,7 +195,7 @@ export default function PreviewPane({ file, onClose, graph = false }) {
         srcDoc={doc}
         // No allow-same-origin: the page can't read DevSync's storage or session
         sandbox={kind === 'html' ? 'allow-scripts allow-modals allow-forms allow-popups' : 'allow-popups allow-popups-to-escape-sandbox'}
-        className={`min-h-0 w-full flex-1 border-0 ${kind === 'html' ? 'bg-white' : 'bg-canvas'}`}
+        className={`min-h-0 w-full flex-1 ${phone && kind === 'html' ? 'mx-auto max-w-[390px] border-x border-line' : 'border-0'} ${kind === 'html' ? 'bg-white' : 'bg-canvas'}`}
       />
       )}
       {kind === 'html' && (

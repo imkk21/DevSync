@@ -11,7 +11,10 @@ const VERB = { mention: 'mentioned you', reply: 'replied to your comment' };
 // These carry their whole sentence in `body` ("added you to X", "accepted your suggestion…")
 const SENTENCE = new Set(['invite', 'suggestion']);
 
-// Mentions, replies and invites, live. Clicking one goes where it happened.
+// These come from an event or an app, not a person: the body says it all
+const ICON = { event: '📅', app: '📣' };
+
+// Mentions, replies, invites, events and app messages, live. Clicking one goes where it happened.
 export default function NotificationBell({ className = '' }) {
   const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
@@ -46,9 +49,8 @@ export default function NotificationBell({ className = '' }) {
         const message = {
           invite: 'You were added to a workspace',
           reply: `New reply: ${row.body}`,
-          event: `📅 ${row.body}`,
           suggestion: `Your suggestion was ${row.body.startsWith('accepted') ? 'accepted' : 'declined'}`,
-        }[row.type] || `You were mentioned: ${row.body}`;
+        }[row.type] || (ICON[row.type] ? `${ICON[row.type]} ${row.body}` : `You were mentioned: ${row.body}`);
         toast(message, row.link ? { action: { label: 'Open', onClick: () => navigate(row.link) } } : undefined);
       })
       .subscribe();
@@ -62,6 +64,16 @@ export default function NotificationBell({ className = '' }) {
     if (!ids.length) return;
     setItems((list) => list.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
     await supabase.from('notifications').update({ read: true }).in('id', ids);
+  };
+
+  const clear = async () => {
+    const before = items;
+    setItems([]);
+    const { error } = await supabase.from('notifications').delete().eq('user_id', user.id).eq('read', true);
+    if (error) {
+      setItems(before);
+      toast(error.message, { tone: 'error' });
+    }
   };
 
   if (!user) return null;
@@ -81,9 +93,12 @@ export default function NotificationBell({ className = '' }) {
         {unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand ring-2 ring-canvas" aria-hidden="true" />}
       </button>
       {open && (
-        <div className="menu absolute right-0 top-full z-50 mt-2 w-80 origin-top-right animate-scale-in p-0">
+        <div className="menu absolute right-0 top-full z-50 mt-2 w-80 origin-top-right animate-scale-in p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto">
           <div className="flex h-10 items-center justify-between border-b border-line px-3">
             <span className="text-label-md text-ink">Notifications</span>
+            {unread === 0 && items.length > 0 && (
+              <button type="button" onClick={clear} className="text-label-sm text-ink-muted hover:text-ink">Clear all</button>
+            )}
             {unread > 0 && (
               <button type="button" onClick={() => markRead(items.filter((n) => !n.read).map((n) => n.id))} className="text-label-sm text-brand-fg hover:underline">
                 Mark all read
@@ -106,13 +121,13 @@ export default function NotificationBell({ className = '' }) {
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : 'bg-brand'}`} aria-hidden="true" />
                   <span className="min-w-0">
                     <span className="block text-body-sm text-ink">
-                      {n.type === 'event' ? (
-                        <span className="font-medium">📅 {n.body}</span>
+                      {ICON[n.type] ? (
+                        <span className="font-medium">{ICON[n.type]} {n.body}</span>
                       ) : (
                         <><span className="font-medium">{names[n.actor_id] || 'Someone'}</span> {VERB[n.type] ?? ''}{SENTENCE.has(n.type) ? n.body : ''}</>
                       )}
                     </span>
-                    {!SENTENCE.has(n.type) && n.type !== 'event' && <span className="mt-0.5 block truncate text-body-sm text-ink-muted">{n.body}</span>}
+                    {!SENTENCE.has(n.type) && !ICON[n.type] && <span className="mt-0.5 block truncate text-body-sm text-ink-muted">{n.body}</span>}
                     <span className="mt-0.5 block text-label-sm text-ink-subtle">{timeAgo(n.created_at)}</span>
                   </span>
                 </button>

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { broadcastToWorkspace } from '../collab.js';
 import { getRole, QUOTA } from '../services/access.js';
 import { displayName } from '../services/events.js';
+import { minuteLimit } from '../services/rateLimit.js';
 
 const RUNS_PER_MINUTE = 10;
 const MAX_TESTS = 20;
@@ -12,16 +13,12 @@ const MAX_SOURCE = 1_000_000;
 
 // ponytail: in-memory, per-process limits. Set UPSTASH_REDIS_REST_URL/TOKEN to share the per-minute
 // limit across instances; "one run in flight" stays per process.
-const recentRuns = new Map(); // userId -> timestamps of runs in the last minute
+const runLimit = minuteLimit(RUNS_PER_MINUTE, 'Too many runs, try again in a minute');
 const activeRuns = new Set(); // userIds with a run in flight
 
 export function checkRateLimit(userId, now = Date.now()) {
   if (activeRuns.has(userId)) return 'A run is already in progress';
-  const runs = (recentRuns.get(userId) || []).filter((t) => now - t < 60_000);
-  if (runs.length >= RUNS_PER_MINUTE) return 'Too many runs, try again in a minute';
-  runs.push(now);
-  recentRuns.set(userId, runs);
-  return null;
+  return runLimit(userId, now);
 }
 
 async function upstashLimit(userId) {
@@ -135,10 +132,10 @@ export async function runCode(req, res) {
       return res.status(500).json({ message: 'Failed to submit code for execution' });
     }
 
-    // Poll for result
+    // Poll for the result: soon at first, since most programs finish in well under a second
     let result = null;
     for (let attempts = 0; attempts < 20; attempts++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await new Promise((resolve) => setTimeout(resolve, attempts === 0 ? 400 : 1000));
       result = await getSubmissionResult(submission.token);
       if (result?.status?.id > 2) break; // Status > 2 means finished (3=Accepted, 4=Wrong Answer, etc.)
     }

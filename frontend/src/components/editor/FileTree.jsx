@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GoChevronRight, GoDownload, GoFileDirectoryFill, GoPencil, GoTrash, GoUpload } from 'react-icons/go';
+import { GoChevronRight, GoCopy, GoDownload, GoDuplicate, GoFileDirectoryFill, GoFold, GoPencil, GoTrash, GoUpload } from 'react-icons/go';
 import { VscNewFile, VscNewFolder } from 'react-icons/vsc';
 import useEditorStore from '../../store/editorStore';
 import useDismiss from '../../hooks/useDismiss';
@@ -10,6 +10,7 @@ import DropdownMenu from '../ui/DropdownMenu';
 import { languageForFile } from '../../lib/languages';
 import { looksBinary } from '../../lib/workspaceFiles';
 import { toast } from '../../store/toastStore';
+import { copyText, saveAs } from '../../lib/browser';
 
 const DRAG_TYPE = 'application/x-devsync-file';
 const MAX_UPLOAD_BYTES = 1_000_000;
@@ -177,7 +178,8 @@ function TreeItem({ file, depth, tree }) {
   );
 }
 
-function ContextMenu({ menu, onClose, onNewFile, onNewFolder, onUpload, onRename, onDelete }) {
+// items: the same shape as DropdownMenu's
+function ContextMenu({ menu, items, onClose }) {
   const ref = useRef(null);
   useDismiss(ref, true, onClose);
   // Move focus into the menu (Tab reaches the items) without pre-highlighting one
@@ -185,45 +187,25 @@ function ContextMenu({ menu, onClose, onNewFile, onNewFolder, onUpload, onRename
     ref.current?.focus();
   }, []);
 
-  const target = menu.file;
-  const canCreate = !target || target.is_folder;
-  const items = (canCreate ? 3 : 0) + (target ? 2 : 0);
+  const shown = items.filter((i) => i && !i.hidden);
+  if (!shown.length) return null;
   // Keep the menu on screen near the edges
   const left = Math.min(menu.x, window.innerWidth - 200);
-  const top = Math.min(menu.y, window.innerHeight - (items * 32 + 24));
+  const top = Math.min(menu.y, window.innerHeight - (shown.length * 32 + 24));
 
   return (
     <div ref={ref} role="menu" tabIndex={-1} className="menu fixed z-50 w-48 animate-scale-in focus:outline-none" style={{ left, top }}>
-      {canCreate && (
-        <>
-          <button type="button" role="menuitem" className="menu-item" onClick={onNewFile}>
-            <VscNewFile size={16} className="text-ink-muted" /> New file
-          </button>
-          <button type="button" role="menuitem" className="menu-item" onClick={onNewFolder}>
-            <VscNewFolder size={16} className="text-ink-muted" /> New folder
-          </button>
-          <button type="button" role="menuitem" className="menu-item" onClick={onUpload}>
-            <GoUpload size={16} className="text-ink-muted" /> Upload files…
-          </button>
-        </>
-      )}
-      {target && (
-        <>
-          {canCreate && <div className="my-1 h-px bg-line" />}
-          <button type="button" role="menuitem" className="menu-item" onClick={onRename}>
-            <GoPencil size={16} className="text-ink-muted" /> Rename
-          </button>
-          <button type="button" role="menuitem" className="menu-item menu-item-danger" onClick={onDelete}>
-            <GoTrash size={16} /> Delete
-          </button>
-        </>
-      )}
+      {shown.map((item, i) => (item === 'divider' ? <div key={`d${i}`} role="separator" className="my-1 h-px bg-line" /> : (
+        <button key={item.label} type="button" role="menuitem" className={`menu-item ${item.danger ? 'menu-item-danger' : ''}`} onClick={() => { onClose(); item.onSelect(); }}>
+          <item.icon size={16} className={item.danger ? '' : 'text-ink-muted'} aria-hidden="true" /> {item.label}
+        </button>
+      )))}
     </div>
   );
 }
 
-export default function FileTree({ workspaceId, workspaceName, userId, readOnly = false }) {
-  const { files, activeFileId, openFile, createFile, deleteFile, renameFile, moveFile, importFiles, downloadZip, presence } = useEditorStore();
+export default function FileTree({ workspaceId, workspaceName, userId, readOnly = false, onRetry }) {
+  const { files, filesError, activeFileId, activeFile, contentOf, openFile, createFile, deleteFile, renameFile, moveFile, importFiles, downloadZip, presence } = useEditorStore();
   const [expanded, setExpanded] = useState({});
   const [menu, setMenu] = useState(null);
   const [creating, setCreating] = useState(null); // { parentId, isFolder }
@@ -328,13 +310,14 @@ export default function FileTree({ workspaceId, workspaceName, userId, readOnly 
     openMenu: (e, file) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!readOnly) setMenu({ x: e.clientX, y: e.clientY, file });
+      setMenu({ x: e.clientX, y: e.clientY, file });
     },
     create: async (name) => {
       const { parentId, isFolder } = creating;
       setCreating(null);
-      const { data } = await createFile(workspaceId, name, parentId, isFolder, userId);
-      if (data && !isFolder) openFile(data);
+      const { data, error } = await createFile(workspaceId, name, parentId, isFolder, userId);
+      if (error) toast(`Couldn't create ${name}: ${error.message}`, { tone: 'error' });
+      else if (!isFolder) openFile(data);
     },
     stopCreate: () => setCreating(null),
     rename: async (file, name) => {
@@ -347,10 +330,33 @@ export default function FileTree({ workspaceId, workspaceName, userId, readOnly 
 
   const confirmDelete = async () => {
     setDeleting(true);
-    await deleteFile(pendingDelete.id);
+    const { error } = await deleteFile(pendingDelete.id);
+    if (error) toast(`Couldn't delete ${pendingDelete.name}: ${error.message}`, { tone: 'error' });
     setDeleting(false);
     setPendingDelete(null);
   };
+
+  // main.py -> main-copy.py, main-copy-2.py…
+  const duplicate = async (file) => {
+    const dot = file.name.lastIndexOf('.');
+    const [base, ext] = dot > 0 ? [file.name.slice(0, dot), file.name.slice(dot)] : [file.name, ''];
+    const taken = new Set(files.filter((f) => f.parent_id === file.parent_id).map((f) => f.name.toLowerCase()));
+    let name = `${base}-copy${ext}`;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}-copy-${n}${ext}`;
+    const { data, error } = await createFile(workspaceId, name, file.parent_id, false, userId, contentOf(file.id));
+    if (error) toast(`Couldn't copy ${file.name}: ${error.message}`, { tone: 'error' });
+    else openFile(data);
+  };
+
+  // What you can do with one file or folder: right-click it, or (on a phone) use the menu at the top for the open file
+  const actionsFor = (file) => [
+    { label: 'Rename', icon: GoPencil, hidden: readOnly, onSelect: () => { setCreating(null); setRenamingId(file.id); } },
+    { label: 'Duplicate', icon: GoDuplicate, hidden: readOnly || file.is_folder, onSelect: () => duplicate(file) },
+    { label: 'Copy path', icon: GoCopy, onSelect: () => copyText(file.path.slice(1), 'Path copied') },
+    { label: 'Download', icon: GoDownload, hidden: file.is_folder, onSelect: () => saveAs(file.name, contentOf(file.id)) },
+    { label: 'Delete', icon: GoTrash, danger: true, hidden: readOnly, onSelect: () => setPendingDelete(file) },
+  ];
+  const folders = files.filter((f) => f.is_folder);
 
   return (
     <div className="flex h-full flex-col">
@@ -375,6 +381,8 @@ export default function FileTree({ workspaceId, workspaceName, userId, readOnly 
               { label: 'Upload a folder…', icon: GoUpload, hidden: readOnly, onSelect: () => pickUpload(folderInput) },
               { label: 'New whiteboard', icon: GoPencil, hidden: readOnly, onSelect: newWhiteboard },
               { label: 'Download as zip', icon: GoDownload, onSelect: () => downloadZip(workspaceName) },
+              { label: 'Close all folders', icon: GoFold, hidden: folders.length === 0, onSelect: () => setExpanded(Object.fromEntries(folders.map((f) => [f.id, false]))) },
+              ...(activeFile ? ['divider', ...actionsFor(activeFile).map((a) => ({ ...a, label: `${a.label} ${a.label === 'Copy path' ? 'of ' : ''}${activeFile.name.length > 14 ? 'open file' : activeFile.name}` }))] : []),
             ]}
           />
         </div>
@@ -399,7 +407,13 @@ export default function FileTree({ workspaceId, workspaceName, userId, readOnly 
           ))}
         </ul>
 
-        {rootFiles.length === 0 && !creating && (
+        {filesError && (
+          <div role="alert" className="px-3 py-8 text-center">
+            <p className="text-body-sm text-danger">The files couldn't load.</p>
+            <button type="button" onClick={onRetry} className="mt-2 text-label-md text-brand-fg hover:underline">Try again</button>
+          </div>
+        )}
+        {rootFiles.length === 0 && !creating && !filesError && (
           <div className="px-3 py-8 text-center">
             <p className="text-body-sm text-ink-muted">No files yet</p>
             {!readOnly && (
@@ -415,11 +429,15 @@ export default function FileTree({ workspaceId, workspaceName, userId, readOnly 
         <ContextMenu
           menu={menu}
           onClose={() => setMenu(null)}
-          onNewFile={() => startCreate(menu.file?.id ?? null, false)}
-          onNewFolder={() => startCreate(menu.file?.id ?? null, true)}
-          onUpload={() => { setMenu(null); pickUpload(fileInput, menu.file?.id ?? null); }}
-          onRename={() => { setMenu(null); setCreating(null); setRenamingId(menu.file.id); }}
-          onDelete={() => { setMenu(null); setPendingDelete(menu.file); }}
+          items={[
+            ...(!readOnly && (!menu.file || menu.file.is_folder) ? [
+              { label: 'New file', icon: VscNewFile, onSelect: () => startCreate(menu.file?.id ?? null, false) },
+              { label: 'New folder', icon: VscNewFolder, onSelect: () => startCreate(menu.file?.id ?? null, true) },
+              { label: 'Upload files…', icon: GoUpload, onSelect: () => pickUpload(fileInput, menu.file?.id ?? null) },
+              ...(menu.file ? ['divider'] : []),
+            ] : []),
+            ...(menu.file ? actionsFor(menu.file) : []),
+          ]}
         />
       )}
 

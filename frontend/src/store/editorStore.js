@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { socketService } from '../services/socketService';
 import { getLanguage, languageForFile } from '../lib/languages';
 import { zipFiles, toBase64 } from '../lib/workspaceFiles';
+import { saveAs } from '../lib/browser';
 
 const collab = () => socketService.collab;
 const MAX_ZIP_BYTES = 2_000_000;
@@ -27,6 +28,8 @@ const upsertById = (list, row) => (list.some((x) => x.id === row.id) ? list.map(
 
 const FRESH = {
   files: [],
+  filesError: null, // why the file list couldn't load
+  closedFiles: [], // ids of recently closed tabs, newest last
   openFiles: [],
   activeFileId: null,
   activeFile: null,
@@ -105,9 +108,9 @@ const useEditorStore = create((set, get) => ({
         .order('name', { ascending: true });
 
       if (error) throw error;
-      set({ files: data || [], loading: false });
+      set({ files: data || [], filesError: null, loading: false });
     } catch (error) {
-      set({ loading: false });
+      set({ filesError: error.message, loading: false });
     }
   },
 
@@ -132,19 +135,20 @@ const useEditorStore = create((set, get) => ({
   },
 
   closeFile: (fileId) => {
-    const { openFiles, activeFileId, rightPane } = get();
+    const { openFiles, activeFileId, rightPane, closedFiles } = get();
     // A file still shown in the split pane keeps its session
     if (rightPane?.fileId !== fileId) collab()?.close(fileId);
     const filtered = openFiles.filter((f) => f.id !== fileId);
     const { [fileId]: _, ...fileStatus } = get().fileStatus;
-    set({ fileStatus, ...(rightPane?.fileId === fileId && filtered.length === 0 && { rightPane: null }) });
+    set({ fileStatus, closedFiles: [...closedFiles.filter((id) => id !== fileId).slice(-9), fileId], ...(rightPane?.fileId === fileId && filtered.length === 0 && { rightPane: null }) });
 
     if (activeFileId !== fileId) {
       set({ openFiles: filtered });
       return;
     }
 
-    const next = filtered[filtered.length - 1];
+    // The tab next to it, like a browser
+    const next = filtered[Math.min(openFiles.findIndex((f) => f.id === fileId), filtered.length - 1)];
     collab()?.setActiveFile(next?.id ?? null);
     set({
       openFiles: filtered,
@@ -152,6 +156,39 @@ const useEditorStore = create((set, get) => ({
       activeFile: next ?? null,
       language: next ? next.language || languageForFile(next.name) : get().language,
     });
+  },
+
+  closeTabs: (ids) => ids.forEach((id) => get().closeFile(id)),
+  reopenTab: () => {
+    const { closedFiles, files } = get();
+    const id = closedFiles.findLast((x) => files.some((f) => f.id === x));
+    if (!id) return;
+    set({ closedFiles: closedFiles.filter((x) => x !== id) });
+    get().openFile(files.find((f) => f.id === id));
+  },
+  // Drag a tab in front of another (or to the end)
+  moveTab: (id, beforeId) => {
+    const { openFiles } = get();
+    const file = openFiles.find((f) => f.id === id);
+    if (!file || id === beforeId) return;
+    const rest = openFiles.filter((f) => f.id !== id);
+    const at = beforeId ? rest.findIndex((f) => f.id === beforeId) : rest.length;
+    set({ openFiles: rest.toSpliced(at, 0, file) });
+  },
+  // The tabs from last time, or the file someone would look at first
+  restoreTabs: (saved) => {
+    const { files, openFile } = get();
+    const text = files.filter((f) => !f.is_folder);
+    const open = (saved?.open || []).map((id) => text.find((f) => f.id === id)).filter(Boolean).slice(0, 12);
+    if (saved) {
+      const active = open.find((f) => f.id === saved.active) || open.at(-1);
+      open.forEach(openFile);
+      if (active) openFile(active);
+      return;
+    }
+    const first = [/^index\.html?$/i, /^(main|app|index)\.\w+$/i, /^readme\.md$/i].map((re) => text.filter((f) => re.test(f.name)).sort((a, b) => a.path.length - b.path.length)[0]).find(Boolean)
+      || (text.length === 1 && text[0]);
+    if (first) openFile(first);
   },
 
   // Keeps every copy of a file's content current (local typing and remote updates),
@@ -287,8 +324,9 @@ const useEditorStore = create((set, get) => ({
 
       // The DB cascades to everything nested under it; mirror that locally
       get().removeFiles(fileId);
+      return { error: null };
     } catch (error) {
-      console.error('Delete failed:', error);
+      return { error };
     }
   },
 
@@ -352,11 +390,7 @@ const useEditorStore = create((set, get) => ({
   },
 
   downloadZip: (name) => {
-    const blob = new Blob([zipFiles(get().snapshotFiles())], { type: 'application/zip' });
-    const url = URL.createObjectURL(blob);
-    const a = Object.assign(document.createElement('a'), { href: url, download: `${name.replace(/[^\w.-]+/g, '-') || 'workspace'}.zip` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveAs(`${name.trim() || 'workspace'}.zip`, zipFiles(get().snapshotFiles()), 'application/zip');
   },
 
   // The request body shared by runs and test runs: the active file plus every other file,
@@ -447,6 +481,8 @@ const useEditorStore = create((set, get) => ({
   setPastes: (pastes) => set({ pastes }),
   addPaste: (row) => set({ pastes: upsertById(get().pastes, row) }),
   setMessages: (messages) => set({ messages }),
+  addOlderMessages: (rows) => set({ messages: [...rows.filter((r) => !get().messages.some((m) => m.id === r.id)), ...get().messages] }),
+  removeMessage: (id) => set({ messages: get().messages.filter((m) => m.id !== id) }),
   addMessage: (row, fromSomeoneElse) => {
     if (get().messages.some((m) => m.id === row.id)) return;
     set({

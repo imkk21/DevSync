@@ -35,12 +35,32 @@ const html = `<!DOCTYPE html>
 </html>
 `;
 
-const css = `* { box-sizing: border-box; }
+// Shared by every app template (lib/groupApps.js)
+export const css = `:root {
+  --page: #ffffff;
+  --text: #000000;
+  --muted: #57606a;
+  --line: #e5e7eb;
+  --edge: #d2d9d4;
+  --brand: #08872b;
+  color-scheme: light;
+}
+/* DevSync sets this when the person uses dark mode */
+:root[data-theme='dark'] {
+  --page: #0d1110;
+  --text: #e6ede9;
+  --muted: #9aa6a0;
+  --line: #252d2a;
+  --edge: #3a4541;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: #ffffff;
-  color: #000000;
+  background: var(--page);
+  color: var(--text);
   font: 16px/1.5 system-ui, sans-serif;
 }
 
@@ -48,9 +68,9 @@ main { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
 h1 { font-size: 28px; font-weight: 500; margin: 0 0 20px; }
 h2 { font-size: 18px; margin: 0; }
 p { margin: 4px 0 0; }
-.muted { color: #57606a; font-size: 14px; }
+.muted { color: var(--muted); font-size: 14px; }
 
-.event, form { border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-top: 12px; }
+.event, .card, form { border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-top: 12px; }
 .cancelled h2 { text-decoration: line-through; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
@@ -58,11 +78,13 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 500; }
 form { display: grid; gap: 12px; }
 form label { display: grid; gap: 4px; font-size: 14px; }
 
-input:not([type='checkbox']) {
+input:not([type='checkbox']), select, textarea {
   width: 100%;
   font: inherit;
   padding: 10px 12px;
-  border: 1px solid #d2d9d4;
+  background: var(--page);
+  color: var(--text);
+  border: 1px solid var(--edge);
   border-radius: 6px;
 }
 
@@ -71,30 +93,21 @@ button {
   font-weight: 500;
   min-height: 44px;
   padding: 8px 16px;
-  border: 1px solid #08872b;
+  border: 1px solid var(--brand);
   border-radius: 6px;
-  background: #08872b;
+  background: var(--brand);
   color: #ffffff;
   cursor: pointer;
 }
-button.plain { background: #ffffff; border-color: #d2d9d4; color: #000000; }
+button.plain { background: var(--page); border-color: var(--edge); color: var(--text); }
 button:disabled { opacity: 0.5; cursor: default; }
 
 ol { margin: 8px 0 0; padding-left: 24px; }
 li label { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 `;
 
-const js = `const me = devsync.me;
-
-// Only the people who run this app can write to a collection whose name starts with "admin-"
-const eventsData = devsync.collection('admin-events');
-const signupsData = devsync.collection('signups');
-
-let events = [];
-let signups = [];
-const openLists = new Set(); // events whose list of people is open, kept open when the page redraws
-
-// Makes an element. Text goes in as text, never as HTML, so nobody's input can run as code.
+// The two functions every template's app.js uses
+export const HELPERS = `// Makes an element. Text goes in as text, never as HTML, so nobody's input can run as code.
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children.filter((child) => child != null));
@@ -114,7 +127,23 @@ function button(label, className, action) {
     node.disabled = false;
   });
   return node;
-}
+}`;
+
+const js = `const me = devsync.me;
+
+// Only the people who run this app can write to a collection whose name starts with "admin-"
+const eventsData = devsync.collection('admin-events');
+const signupsData = devsync.collection('signups');
+
+let events = [];
+let signups = [];
+const openLists = new Set(); // events whose list of people is open, kept open when the page redraws
+
+// How DevSync reminds people: everyone in "signups" whose "event" is this event, up to the number
+// of seats, a day and an hour before
+const reminder = (event) => ({ at: event.when, text: event.title, to: 'signups', field: 'event', first: event.seats });
+
+${HELPERS}
 
 // Everyone signed up for an event, first come first served, one place each
 function peopleFor(event) {
@@ -148,8 +177,12 @@ function drawEvent(event) {
       actions.append(button(people.length < seats ? 'Sign me up' : 'Join the waiting list', '', () => signupsData.add({ event: event.id })));
     }
   }
+  if (!past && !event.cancelled && myPlace >= 0) {
+    actions.append(button('Add to calendar', 'plain', () => devsync.calendar({ title: event.title, at: event.when, place: event.place })));
+  }
   if (me.admin && !past) {
-    actions.append(button(event.cancelled ? 'Bring it back' : 'Cancel event', 'plain', () => eventsData.update(event.id, { cancelled: !event.cancelled })));
+    actions.append(button(event.cancelled ? 'Bring it back' : 'Cancel event', 'plain', () =>
+      eventsData.update(event.id, { cancelled: !event.cancelled, remind: event.cancelled ? reminder(event) : null })));
   }
   if (actions.children.length) card.append(actions);
   if (people.length) card.append(drawPeople(event, people, seats));
@@ -197,12 +230,13 @@ document.getElementById('event-form').addEventListener('submit', async (e) => {
   const submit = form.querySelector('button');
   submit.disabled = true;
   try {
-    await eventsData.add({
+    const event = {
       title: form.title.value.trim(),
       when: new Date(form.when.value).toISOString(),
       place: form.place.value.trim(),
       seats: Number(form.seats.value) || null,
-    });
+    };
+    await eventsData.add({ ...event, remind: reminder(event) });
     form.reset();
     document.getElementById('new-event').open = false;
   } catch (err) {
@@ -216,23 +250,8 @@ eventsData.subscribe((list) => { events = list; draw(); });
 signupsData.subscribe((list) => { signups = list; draw(); });
 `;
 
-const readme = `# Club events
-
-An app for your club: you add events, members sign up, and you tick off who came.
-
-## Try it, then publish it
-
-1. Open **index.html** and its preview. The preview uses throwaway data, so click anything.
-2. Choose **More › Publish as an app** and share the link.
-3. Members sign in, press Join, and see every change live.
-
-After changing the code, publish an update. The app's data is kept.
-
-## The people who run it
-
-This workspace's owner and editors are the app's admins: they can add events and take attendance. Everyone else can only sign up.
-
-## Build your own
+// Goes at the end of every template's README
+export const GUIDE = `## Build your own
 
 \`devsync\` is ready to use in any page. Nothing to install.
 
@@ -246,6 +265,21 @@ await notes.update(note.id, { text: 'Hello again' }); // changes only these fiel
 await notes.remove(note.id);
 \`\`\`
 
+### Reminders
+
+Put a \`remind\` in a record in an \`admin-\` collection, and DevSync notifies people a day and an hour before:
+
+\`\`\`js
+await devsync.collection('admin-events').add({
+  title: 'Final',
+  remind: { at: '2027-01-15T12:30:00Z', text: 'Final', to: 'signups', field: 'event', first: 20 },
+});
+\`\`\`
+
+Here everyone with a record in \`signups\` whose \`event\` is this record's id is told, up to the first 20. Use \`people: [ids]\` to name them, or leave both out to tell everyone. Setting \`remind\` to null cancels it.
+
+### Good to know
+
 Every record also has \`id\`, \`by\` (who added it), \`byName\` and \`at\` (when).
 
 - **Everyone in the app can read all of its data.** Don't store anything private.
@@ -253,13 +287,33 @@ Every record also has \`id\`, \`by\` (who added it), \`byName\` and \`at\` (when
 - Only admins can write to collections whose names start with \`admin-\`.
 - The app can't use other websites, so no CDN links, web fonts or outside APIs. Keep its CSS and JavaScript in this workspace.
 - Show people's text with \`textContent\`, never \`innerHTML\`, so nobody can slip code into your app.
+- \`devsync.dark\` is true in dark mode, and the page gets \`<html data-theme="dark">\` to style with.
+- \`devsync.calendar({ title, at, minutes, place })\` offers something for the person's own calendar.
 - Up to 5,000 records per app.
 `;
+
+const readme = `# Club events
+
+An app for your club: you add events, members sign up and get a reminder a day and an hour before, and you tick off who came.
+
+## Try it, then publish it
+
+1. Open **index.html** and its preview. The preview uses throwaway data, so click anything.
+2. Choose **More › Publish as an app** and share the link.
+3. Members sign in, press Join, and see every change live.
+
+After changing the code, publish an update. The app's data is kept.
+
+## The people who run it
+
+This workspace's owner and editors are the app's admins: they can add events and take attendance. Everyone else can only sign up.
+
+${GUIDE}`;
 
 export const CLUB_EVENTS = {
   id: 'club-events',
   label: 'Club events app',
-  description: 'Members sign up for events. Publish it and share one link',
+  description: 'Members sign up for events and get reminders. Publish it and share one link',
   language: 'html',
   files: [
     { path: 'index.html', language: 'html', content: html },

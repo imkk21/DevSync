@@ -101,9 +101,9 @@ export function inlineLocalFiles(htmlPath, html, contentAt) {
 
 // The page ready for the preview's sandboxed iframe. Pages that use app data (window.devsync) run
 // under the same rules as a published app, with throwaway data.
-export function buildHtmlPreview(htmlPath, html, contentAt) {
+export function buildHtmlPreview(htmlPath, html, contentAt, dark = false) {
   const page = inlineLocalFiles(htmlPath, html, contentAt);
-  if (usesAppData(page)) return appPreview(CONSOLE_BRIDGE + page);
+  if (usesAppData(page)) return appPreview(CONSOLE_BRIDGE + page, dark);
   return /<head[^>]*>/i.test(page) ? page.replace(/<head[^>]*>/i, (h) => `${h}${CONSOLE_BRIDGE}`) : CONSOLE_BRIDGE + page;
 }
 

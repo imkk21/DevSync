@@ -3,6 +3,8 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import useAuthStore from './store/authStore';
 import useSettingsStore from './store/settingsStore';
 import { PageLoader } from './components/ui/LoadingSpinner';
+import ErrorBoundary from './components/ErrorBoundary';
+import OfflineBanner from './components/ui/OfflineBanner';
 import { finishGitHubReturn } from './lib/github';
 
 // Each page is its own chunk, so the landing page doesn't download the editor
@@ -19,6 +21,7 @@ const EmbedPage = lazy(() => import('./pages/EmbedPage'));
 const ReviewPage = lazy(() => import('./pages/ReviewPage'));
 const AppPage = lazy(() => import('./pages/AppPage'));
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const Toaster = lazy(() => import('./components/ui/Toaster')); // keeps the icon set out of the first download
 
 function ProtectedRoute({ children }) {
@@ -48,6 +51,14 @@ function PublicRoute({ children }) {
   return children;
 }
 
+// Pages about one thing (a workspace, an app, a profile) set their own title once they've loaded it
+const TITLES = { '/login': 'Sign in', '/dashboard': 'Workspaces', '/settings': 'Settings', '/review': 'Flashcards' };
+function usePageTitle(pathname) {
+  useEffect(() => {
+    document.title = TITLES[pathname] ? `${TITLES[pathname]} – DevSync` : 'DevSync – Collaborative Cloud IDE';
+  }, [pathname]);
+}
+
 // Settings > Accessibility, applied to the whole app
 function useAccessibility() {
   const { readableFont, highContrast, textScale, reduceMotion } = useSettingsStore();
@@ -68,7 +79,9 @@ function useAccessibility() {
 
 export default function App() {
   const { initialize } = useAuthStore();
+  const { pathname } = useLocation();
   useAccessibility();
+  usePageTitle(pathname);
 
   useEffect(() => {
     initialize();
@@ -82,6 +95,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas">
+      <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
@@ -132,9 +146,11 @@ export default function App() {
         <Route path="/movie/:token/:fileId" element={<MoviePage />} />
         <Route path="/embed/:token" element={<EmbedPage />} />
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
       </Suspense>
+      </ErrorBoundary>
+      <OfflineBanner />
       <Suspense fallback={null}><Toaster /></Suspense>
     </div>
   );
