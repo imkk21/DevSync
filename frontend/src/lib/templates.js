@@ -1,6 +1,8 @@
 // Starter templates for new workspaces, and the daily coding challenges.
 // Files: [{ path, content, language }]; tests: [{ path, input, expected_output }].
 
+import { CLUB_EVENTS } from './clubEvents.js';
+
 export const TEMPLATES = [
   {
     id: 'web',
@@ -130,6 +132,7 @@ module.exports = { average };
       },
     ],
   },
+  CLUB_EVENTS,
 ];
 
 // ---------- Daily challenge ----------

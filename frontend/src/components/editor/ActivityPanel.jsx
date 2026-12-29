@@ -32,6 +32,9 @@ export function describe(a, nameOf) {
     case 'invite_link_revoked': return 'turned off an invite link';
     case 'public_link_on': return 'turned on the public link';
     case 'public_link_off': return 'turned off the public link';
+    case 'app_on': return 'published the app';
+    case 'app_updated': return 'published an update to the app';
+    case 'app_off': return 'turned off the app';
     case 'classroom_on': return 'turned on classroom mode';
     case 'classroom_off': return 'turned off classroom mode';
     case 'student_joined': return 'joined the classroom';
@@ -42,7 +45,7 @@ export function describe(a, nameOf) {
 }
 
 // Who changed access: the audit log view
-const ACCESS = /^(member_|role_|ownership_|invite_|public_link_|classroom_|student_)/;
+const ACCESS = /^(member_|role_|ownership_|invite_|public_link_|app_|classroom_|student_)/;
 
 export default function ActivityPanel({ workspaceId, people }) {
   const [rows, setRows] = useState(null);

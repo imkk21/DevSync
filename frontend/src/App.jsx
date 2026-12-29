@@ -17,6 +17,7 @@ const WallPage = lazy(() => import('./pages/WallPage'));
 const MoviePage = lazy(() => import('./pages/MoviePage'));
 const EmbedPage = lazy(() => import('./pages/EmbedPage'));
 const ReviewPage = lazy(() => import('./pages/ReviewPage'));
+const AppPage = lazy(() => import('./pages/AppPage'));
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'));
 const Toaster = lazy(() => import('./components/ui/Toaster')); // keeps the icon set out of the first download
 
@@ -109,6 +110,11 @@ export default function App() {
         <Route path="/invite/:token" element={
           <ProtectedRoute>
             <InvitePage />
+          </ProtectedRoute>
+        } />
+        <Route path="/a/:token" element={
+          <ProtectedRoute>
+            <AppPage />
           </ProtectedRoute>
         } />
         <Route path="/settings" element={

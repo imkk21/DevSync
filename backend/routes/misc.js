@@ -10,6 +10,7 @@ import { calendarIcs, getCalendarFeed, resetCalendarFeed, deleteCalendarFeed, sa
 import { pushKey } from '../services/push.js';
 import { search, getUpdates } from '../controllers/searchController.js';
 import { githubStatus, githubConnect, githubCallback, githubFinish, githubDisconnect, githubRepos, githubImport } from '../controllers/githubController.js';
+import { getApp, joinApp, listRecords, addRecord, updateRecord, removeRecord } from '../controllers/appController.js';
 
 const router = Router();
 
@@ -33,6 +34,12 @@ router.post('/github/finish', authMiddleware, githubFinish);
 router.delete('/github', authMiddleware, githubDisconnect);
 router.get('/github/repos', authMiddleware, githubRepos);
 router.post('/github/import', authMiddleware, githubImport);
+router.get('/apps/:token', authMiddleware, getApp);
+router.post('/apps/:token/join', authMiddleware, joinApp);
+router.get('/apps/:token/records', authMiddleware, listRecords);
+router.post('/apps/:token/records', authMiddleware, addRecord);
+router.patch('/apps/:token/records/:id', authMiddleware, updateRecord);
+router.delete('/apps/:token/records/:id', authMiddleware, removeRecord);
 router.post('/invites/claim', authMiddleware, claimInvites);
 router.get('/invites/:token', authMiddleware, previewInvite);
 router.post('/invites/:token/accept', authMiddleware, acceptInvite);

@@ -4,7 +4,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   GoAlert, GoArrowLeft, GoCheck, GoCloudOffline, GoComment, GoCommentDiscussion, GoCommandPalette, GoEye,
   GoFileDirectory, GoHistory, GoPersonAdd, GoPlay, GoPulse, GoScreenFull, GoSearch, GoSidebarCollapse,
-  GoSidebarExpand, GoX, GoBookmark, GoDownload, GoDuplicate, GoGear, GoVideo, GoStopwatch, GoPeople, GoRepoForked, GoMortarBoard, GoPaperclip, GoDeviceCameraVideo, GoBell,
+  GoSidebarExpand, GoX, GoBookmark, GoDownload, GoDuplicate, GoGear, GoVideo, GoStopwatch, GoPeople, GoRepoForked, GoMortarBoard, GoPaperclip, GoDeviceCameraVideo, GoBell, GoRocket,
 } from 'react-icons/go';
 import useAuthStore from '../store/authStore';
 import useEditorStore from '../store/editorStore';
@@ -52,6 +52,7 @@ const AssetsPanel = lazy(() => import('../components/editor/AssetsPanel'));
 const InsightsView = lazy(() => import('../components/views/InsightsView'));
 const CallPanel = lazy(() => import('../components/editor/CallPanel'));
 const AlertsModal = lazy(() => import('../components/workspace/AlertsModal'));
+const PublishAppModal = lazy(() => import('../components/workspace/PublishAppModal'));
 const GitHubModal = lazy(() => import('../components/workspace/GitHubModal'));
 const GlobalSearch = lazy(() => import('../components/layout/GlobalSearch'));
 
@@ -566,6 +567,7 @@ export default function EditorPage() {
       { id: 'review', label: 'Review flashcards', run: () => navigate('/review') },
       { id: 'huddle', label: 'Start or join a huddle', run: () => joinCall() },
       { id: 'alerts', label: 'Slack or Discord alerts', hidden: !isOwner, run: () => setModal('alerts') },
+      { id: 'app', label: 'Publish as an app', hidden: !canEdit, run: () => setModal('app') },
       { id: 'github', label: 'GitHub: send changes or get the latest', run: () => setModal('github') },
       { id: 'search-all', label: 'Search all workspaces', run: () => setModal('search') },
       { id: 'graph', label: 'Show the call graph', hidden: !activeFile, run: () => setRightPane({ type: 'graph' }) },
@@ -629,6 +631,7 @@ export default function EditorPage() {
     { label: 'Download as zip', icon: GoDownload, onSelect: () => downloadZip(currentWorkspace.name) },
     { label: 'Duplicate workspace', icon: GoDuplicate, onSelect: duplicate },
     { label: 'Fork to try an idea', icon: GoRepoForked, onSelect: fork },
+    { label: 'Publish as an app', icon: GoRocket, hidden: !canEdit, onSelect: () => setModal('app') },
     { label: 'GitHub', icon: VscGithub, onSelect: () => setModal('github') },
     { label: 'Slack or Discord alerts', icon: GoBell, hidden: !isOwner, onSelect: () => setModal('alerts') },
     { label: 'Editor settings', icon: GoGear, onSelect: () => setModal('settings') },
@@ -923,6 +926,7 @@ export default function EditorPage() {
       <Suspense fallback={null}>
         {call && <CallPanel call={call} onLeave={() => setCall(null)} />}
         {isOwner && modal === 'alerts' && <AlertsModal isOpen onClose={() => setModal(null)} workspaceId={workspaceId} />}
+        {canEdit && modal === 'app' && <PublishAppModal isOpen onClose={() => setModal(null)} workspaceId={workspaceId} isOwner={isOwner} />}
         {modal === 'github' && <GitHubModal isOpen onClose={() => setModal(null)} workspace={currentWorkspace} />}
         {modal === 'search' && <GlobalSearch isOpen onClose={() => setModal(null)} />}
       </Suspense>

@@ -95,7 +95,7 @@ GITHUB_CLIENT_SECRET=
 
 ### Database
 
-Run every file in `supabase/migrations/` in the Supabase SQL Editor, in order (001 to 012).
+Run every file in `supabase/migrations/` in the Supabase SQL Editor, in order (001 to 013).
 
 ### 4. Run Locally
 
@@ -115,8 +115,8 @@ Backend: http://127.0.0.1:3001
 ## Checks
 
 ```bash
-cd backend && npm run check    # real-time collaboration, end to end
-cd frontend && npm run check   # search, zip, preview and challenge helpers
+cd backend && npm run check    # real-time collaboration and group apps, end to end
+cd frontend && npm run check   # search, zip, preview, challenge and app helpers
 ```
 
 CI (`.github/workflows/ci.yml`) runs both plus the production build on every push.
@@ -155,6 +155,7 @@ CI (`.github/workflows/ci.yml`) runs both plus the production build on every pus
 - 🔔 **Slack and Discord alerts** — Broken or fixed tests, finished tasks, new events and new members, posted to a channel
 - 🗓️ **Calendar feed** — A private link that puts every workspace event in Google Calendar, Apple Calendar or Outlook
 - 🐙 **GitHub** — Import a repo as a workspace, get the latest from GitHub (merged line by line with your edits), send changes back as a pull request or a commit, or put a workspace in a new repo
+- 🚀 **Group apps** — Publish a workspace's web page as an app with one link: people sign in, join and share live data without seeing the workspace. Start from the Club events template
 - 🔎 **Search everything** — Workspaces, files, code, chat and tasks across every workspace you're in (press `/`)
 - 🕒 **Since you were last here** — The dashboard sums up what others did in each workspace since you left it
 - 📲 **App and notifications** — Install DevSync on a phone or desktop; mentions, replies, invites and event reminders arrive even when it's closed

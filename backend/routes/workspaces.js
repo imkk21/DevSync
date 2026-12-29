@@ -13,6 +13,7 @@ import { getInsights } from '../controllers/peopleController.js';
 import { getWebhook, saveWebhook, deleteWebhook, callToken } from '../controllers/integrationsController.js';
 import { markSeen } from '../controllers/searchController.js';
 import { workspaceGithub, githubPush, githubPull, githubCreateRepo, githubUnlink } from '../controllers/githubController.js';
+import { getAppStatus, publishApp, unpublishApp } from '../controllers/appController.js';
 
 const router = Router();
 
@@ -45,6 +46,9 @@ router.post('/:id/github/pull', githubPull);
 router.post('/:id/github/repo', githubCreateRepo);
 router.delete('/:id/github', githubUnlink);
 router.post('/:id/public', setPublicLink);
+router.get('/:id/app', getAppStatus);
+router.post('/:id/app', publishApp);
+router.delete('/:id/app', unpublishApp);
 router.post('/:id/checkpoint', createCheckpoint);
 router.post('/:id/invite', inviteMember);
 router.get('/:id/invites', listInvites);

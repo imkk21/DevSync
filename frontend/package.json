@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node src/lib/workspaceFiles.check.mjs"
+    "check": "node src/lib/workspaceFiles.check.mjs && node src/lib/appRuntime.check.mjs"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
