@@ -10,7 +10,7 @@ import { calendarIcs, getCalendarFeed, resetCalendarFeed, deleteCalendarFeed, sa
 import { pushKey } from '../services/push.js';
 import { search, getUpdates } from '../controllers/searchController.js';
 import { githubStatus, githubConnect, githubCallback, githubFinish, githubDisconnect, githubRepos, githubImport } from '../controllers/githubController.js';
-import { getApp, joinApp, listRecords, addRecord, updateRecord, removeRecord } from '../controllers/appController.js';
+import { getApp, joinApp, leaveApp, muteApp, reportApp, copyApp, myApps, listRecords, addRecord, updateRecord, removeRecord } from '../controllers/appController.js';
 
 const router = Router();
 
@@ -24,6 +24,7 @@ router.post('/me/calendar', authMiddleware, resetCalendarFeed);
 router.delete('/me/calendar', authMiddleware, deleteCalendarFeed);
 router.get('/search', authMiddleware, search);
 router.get('/me/updates', authMiddleware, getUpdates);
+router.get('/me/apps', authMiddleware, myApps);
 router.get('/push/key', (req, res) => res.json({ key: pushKey })); // public: browsers need it to subscribe
 router.post('/me/push', authMiddleware, savePushDevice);
 router.delete('/me/push', authMiddleware, deletePushDevice);
@@ -36,6 +37,10 @@ router.get('/github/repos', authMiddleware, githubRepos);
 router.post('/github/import', authMiddleware, githubImport);
 router.get('/apps/:token', authMiddleware, getApp);
 router.post('/apps/:token/join', authMiddleware, joinApp);
+router.delete('/apps/:token/me', authMiddleware, leaveApp);
+router.patch('/apps/:token/me', authMiddleware, muteApp);
+router.post('/apps/:token/report', authMiddleware, reportApp);
+router.post('/apps/:token/copy', authMiddleware, copyApp);
 router.get('/apps/:token/records', authMiddleware, listRecords);
 router.post('/apps/:token/records', authMiddleware, addRecord);
 router.patch('/apps/:token/records/:id', authMiddleware, updateRecord);

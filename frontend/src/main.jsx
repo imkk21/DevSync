@@ -6,6 +6,17 @@ import './store/themeStore'; // keeps the theme in sync with the OS and the save
 import './index.css';
 import { startServiceWorker } from './lib/push';
 
+// After a deploy, a tab opened before it asks for files that no longer exist: load the new version,
+// once (a second failure in a row is a real problem, which the error screen shows)
+window.addEventListener('vite:preloadError', (e) => {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('devsync:reloaded')) < 30_000) return;
+    sessionStorage.setItem('devsync:reloaded', Date.now());
+  } catch { return; } // can't tell if we already tried, so don't risk a loop
+  e.preventDefault();
+  window.location.reload();
+});
+
 startServiceWorker(); // notifications and "Install app"
 
 // Error reporting, only when a DSN is configured (loaded on its own, after the app)

@@ -11,7 +11,7 @@ import { JUDGE0_IDS } from '../services/testWatch.js';
 async function copiesOf(classroomId) {
   const { data } = await supabaseAdmin
     .from('workspaces')
-    .select('id, owner_id, updated_at, hand_raised_at, hand_note, tests_passed, tests_total, tests_passed_at, profiles(display_name, email, avatar_url)')
+    .select('id, owner_id, updated_at, hand_raised_at, hand_note, tests_passed, tests_total, tests_passed_at, profiles!workspaces_owner_id_fkey(display_name, email, avatar_url)')
     .eq('classroom_id', classroomId);
   return data || [];
 }

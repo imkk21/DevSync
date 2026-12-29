@@ -6,6 +6,7 @@ import WorkspaceCard, { WorkspaceRow } from '../components/workspace/WorkspaceCa
 import CreateWorkspaceModal from '../components/workspace/CreateWorkspaceModal';
 import ImportRepoModal from '../components/workspace/ImportRepoModal';
 import SinceLastVisit from '../components/workspace/SinceLastVisit';
+import YourApps from '../components/workspace/YourApps';
 import { VscGithub } from 'react-icons/vsc';
 import RenameWorkspaceModal from '../components/workspace/RenameWorkspaceModal';
 import LangDot from '../components/ui/LangDot';
@@ -101,6 +102,21 @@ function UpNext({ userId }) {
   );
 }
 
+const SORTS = {
+  updated: { label: 'Last updated', by: () => 0 }, // the order they load in
+  name: { label: 'Name', by: (a, b) => a.name.localeCompare(b.name) },
+  created: { label: 'Newest', by: (a, b) => b.created_at.localeCompare(a.created_at) },
+};
+const SORT_KEY = 'devsync:dashboard-sort';
+function readSort() {
+  try {
+    const saved = localStorage.getItem(SORT_KEY);
+    return Object.hasOwn(SORTS, saved) ? saved : 'updated';
+  } catch {
+    return 'updated';
+  }
+}
+
 const VIEW_KEY = 'devsync:dashboard-view';
 function readView() {
   try {
@@ -139,6 +155,8 @@ export default function DashboardPage() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [view, setView] = useState(readView);
+  const [sort, setSort] = useState(readSort);
+  const [appCount, setAppCount] = useState(0);
 
   useEffect(() => {
     if (user) fetchWorkspaces(user.id);
@@ -180,6 +198,11 @@ export default function DashboardPage() {
     try { localStorage.setItem(VIEW_KEY, next); } catch { /* storage unavailable */ }
   };
 
+  const changeSort = (next) => {
+    setSort(next);
+    try { localStorage.setItem(SORT_KEY, next); } catch { /* storage unavailable */ }
+  };
+
   const isOwner = (w) => w.owner_id === user?.id;
   const counts = useMemo(() => {
     const active = workspaces.filter((w) => !w.archived);
@@ -197,8 +220,8 @@ export default function DashboardPage() {
         if (filter === 'shared' && owned) return false;
         return !q || w.name.toLowerCase().includes(q) || w.description?.toLowerCase().includes(q);
       })
-      .sort((a, b) => b.pinned - a.pinned); // pinned first, otherwise most recently updated
-  }, [workspaces, search, filter, user]);
+      .sort((a, b) => b.pinned - a.pinned || SORTS[sort].by(a, b)); // pinned first
+  }, [workspaces, search, filter, sort, user]);
 
   const handleCreate = async (name, description, language, template) => {
     const result = await createWorkspace(name, description, language, template);
@@ -230,11 +253,18 @@ export default function DashboardPage() {
     else toast(`Made a copy of ${w.name}`, { tone: 'success', action: { label: 'Open', onClick: () => navigate(`/editor/${data.id}`) } });
   };
 
+  const archive = async (w) => {
+    const archived = !w.archived;
+    const { error: err } = await setPref(w.id, user.id, { archived });
+    if (err) toast(err.message, { tone: 'error' });
+    else toast(archived ? `Archived ${w.name}` : `${w.name} is out of the archive`, { action: { label: 'Undo', onClick: () => setPref(w.id, user.id, { archived: !archived }) } });
+  };
+
   const actionsFor = (w) => [
     { label: 'Rename', icon: GoPencil, hidden: !isOwner(w), onSelect: () => setRenaming(w) },
     { label: 'Duplicate', icon: GoDuplicate, onSelect: () => duplicate(w) },
     { label: w.pinned ? 'Unpin' : 'Pin to top', icon: GoPin, onSelect: () => setPref(w.id, user.id, { pinned: !w.pinned }) },
-    { label: w.archived ? 'Move out of archive' : 'Archive', icon: GoArchive, onSelect: () => setPref(w.id, user.id, { archived: !w.archived }) },
+    { label: w.archived ? 'Move out of archive' : 'Archive', icon: GoArchive, onSelect: () => archive(w) },
     'divider',
     { label: 'Leave workspace', icon: GoSignOut, danger: true, hidden: isOwner(w), onSelect: () => setPending({ type: 'leave', workspace: w }) },
     { label: 'Delete workspace', icon: GoTrash, danger: true, hidden: !isOwner(w), onSelect: () => setPending({ type: 'delete', workspace: w }) },
@@ -264,7 +294,7 @@ export default function DashboardPage() {
               {firstName ? `Welcome back, ${firstName}. ` : ''}Pick up where you left off.
             </p>
           </div>
-          <div className="flex gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap gap-2 self-start sm:self-auto">
             <Button variant="secondary" onClick={() => { navigate('/dashboard?import=github', { replace: true }); setShowImport(true); }}>
               <VscGithub size={16} aria-hidden="true" /> Import from GitHub
             </Button>
@@ -274,6 +304,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        <YourApps onLoaded={setAppCount} />
         <DailyChallenge onStart={startChallenge} />
         <UpNext userId={user?.id} />
         <SinceLastVisit workspaces={workspaces} />
@@ -295,6 +326,9 @@ export default function DashboardPage() {
             <ToggleGroup label="Filter workspaces" options={filterOptions} value={filter} onChange={setFilter} />
           </div>
           <div className="flex items-center gap-2 lg:ml-auto">
+              <select value={sort} onChange={(e) => changeSort(e.target.value)} aria-label="Sort workspaces" className="input hidden w-auto sm:block">
+                {Object.entries(SORTS).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
+              </select>
               <ToggleGroup
                 label="Layout"
                 value={view}
@@ -366,9 +400,11 @@ export default function DashboardPage() {
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-brand-fg">
                 <GoRepo size={22} aria-hidden="true" />
               </span>
-              <h2 className="mt-5 text-headline-sm font-semibold text-ink">Create your first workspace</h2>
+              <h2 className="mt-5 text-headline-sm font-semibold text-ink">{appCount ? 'Want to make your own?' : 'Create your first workspace'}</h2>
               <p className="mt-2 max-w-sm text-body-sm text-ink-muted">
-                A workspace holds your files and collaborators. Pick a language and you can run code in seconds.
+                {appCount
+                  ? 'Your apps are above. To build one for your group, start a workspace from an app template.'
+                  : 'A workspace holds your files and collaborators. Pick a language and you can run code in seconds.'}
               </p>
               <Button className="mt-6" onClick={() => setShowCreate(true)}>
                 <GoPlus size={16} /> New workspace

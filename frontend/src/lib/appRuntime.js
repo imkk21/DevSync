@@ -8,6 +8,10 @@
 //   const c = devsync.collection('x')   lowercase name; only admins can write to "admin-…" ones
 //   c.subscribe(fn)                     fn(records) now and after every change; returns a stop function
 //   await c.list() / c.add(obj) / c.update(id, changes) / c.remove(id)
+//   devsync.dark                        true in dark mode; the page also gets <html data-theme="dark">
+//   await devsync.calendar({ title, at, minutes, place })   offers it for the person's own calendar
+// Reminders: put { remind: { at, text, to, field, first } } in an "admin-…" record; the server sends
+// them a day and an hour before (backend/services/reminders.js).
 // A record is your object plus id, by (user id), byName and at (when it was added).
 
 // Nothing can be loaded from another site, and ordinary requests to one are blocked. Leaving the
@@ -36,11 +40,15 @@ var all=[];
 var local={
 add:function(m){var r={id:'preview-'+(++n),collection:m.collection,data:m.data,by:cfg.me.id,byName:cfg.me.name,at:new Date().toISOString()};all.push(r);take(all,r.collection);return r},
 update:function(m){var r=all.find(function(x){return x.id===m.id});if(!r)throw new Error('That was already removed');Object.assign(r.data,m.data);take(all,r.collection);return r},
+calendar:function(){console.info('In the published app, this offers a calendar file')},
 remove:function(m){var r=all.find(function(x){return x.id===m.id});if(!r)throw new Error('That was already removed');all.splice(all.indexOf(r),1);take(all,r.collection);return {id:r.id}}};
 function call(op,m){
 if(cfg.local)return loaded.then(function(){return local[op](m)});
 return new Promise(function(ok,no){var id=++n;waiting.set(id,{ok:ok,no:no});parent.postMessage({devsync:'app',op:op,call:id,args:m},'*')})}
-window.devsync=Object.freeze({me:Object.freeze(cfg.me),collection:function(name){
+if(cfg.dark)document.documentElement.dataset.theme='dark';
+window.devsync=Object.freeze({me:Object.freeze(cfg.me),dark:!!cfg.dark,
+calendar:async function(o){await call('calendar',clone(o||{}))},
+collection:function(name){
 if(!/^[a-z][a-z0-9_-]{0,39}$/.test(name))throw new Error('Collection names use lowercase letters, numbers, - and _, and start with a letter');
 return Object.freeze({
 list:function(){return loaded.then(function(){return rows(name)})},
@@ -63,12 +71,12 @@ parent.postMessage({devsync:'app',op:'ready'},'*');
 const head = (config) => `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${RUNTIME}(${JSON.stringify(config).replace(/</g, '\\u003c')})</script>`;
 
 // The published app, for people using it. `html` already has its CSS and JS inlined.
-export const appDocument = (html, me) => head({ me }) + html;
+export const appDocument = (html, me, dark = false) => head({ me, dark }) + html;
 
 // The same page in the editor's preview: same rules, but the data is a throwaway copy in memory
-export const appPreview = (html) => head({ local: true, me: { id: 'preview', name: 'You', admin: true } }) + html;
+export const appPreview = (html, dark = false) => head({ local: true, dark, me: { id: 'preview', name: 'You', admin: true } }) + html;
 
-export const usesAppData = (html) => /\bdevsync\s*\.\s*(me|collection)\b/.test(html);
+export const usesAppData = (html) => /\bdevsync\s*\.\s*(me|collection|dark|calendar)\b/.test(html);
 
 // A frame may still send itself to another address (and take data along in the URL). Only a policy
 // on the page around it stops that. It lasts until the page is reloaded, and srcdoc frames still work.

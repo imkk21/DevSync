@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { GoCalendar, GoCode, GoFlame, GoPlus, GoTrash } from 'react-icons/go';
+import { GoArrowLeft, GoArrowRight, GoCalendar, GoCode, GoFlame, GoPlus, GoSearch, GoTrash } from 'react-icons/go';
 import { supabase } from '../../lib/supabase';
 import useEditorStore from '../../store/editorStore';
 import { toast } from '../../store/toastStore';
 import { celebrate } from '../../lib/celebrate';
 import Avatar from '../ui/Avatar';
 import Button from '../ui/Button';
+import DropdownMenu from '../ui/DropdownMenu';
 import Modal from '../ui/Modal';
 import Input from '../ui/Input';
 import Switch from '../ui/Switch';
@@ -15,7 +16,7 @@ const COLUMNS = [
   { id: 'doing', label: 'Doing' },
   { id: 'done', label: 'Done' },
 ];
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD where you are, not in UTC
 const shortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 // Tasks and milestones for a workspace, live for everyone
@@ -149,6 +150,9 @@ export default function TasksView({ workspaceId, userId, people, readOnly, draft
   const [newMilestone, setNewMilestone] = useState(null); // { title, due_date }
   const [dragId, setDragId] = useState(null);
   const [over, setOver] = useState(null);
+  const [who, setWho] = useState('all'); // 'all' | 'nobody' | a person's id
+  const [search, setSearch] = useState('');
+  const [quick, setQuick] = useState('');
   const personOf = (id) => people.find((p) => p.id === id);
 
   useEffect(() => {
@@ -158,7 +162,12 @@ export default function TasksView({ workspaceId, userId, people, readOnly, draft
     }
   }, [draft]);
 
-  const shown = useMemo(() => (tasks || []).filter((t) => !milestoneFilter || t.milestone_id === milestoneFilter), [tasks, milestoneFilter]);
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (tasks || []).filter((t) => (!milestoneFilter || t.milestone_id === milestoneFilter)
+      && (who === 'all' || (t.assignee_id || 'nobody') === who)
+      && (!q || t.title.toLowerCase().includes(q) || t.description?.toLowerCase().includes(q)));
+  }, [tasks, milestoneFilter, who, search]);
 
   const save = async (t) => {
     const fields = {
@@ -169,10 +178,24 @@ export default function TasksView({ workspaceId, userId, people, readOnly, draft
     const res = t.id
       ? await supabase.from('tasks').update(fields).eq('id', t.id).select().single()
       : await supabase.from('tasks').insert({ ...fields, workspace_id: workspaceId, created_by: userId, position: Date.now() }).select().single();
-    if (res.error) return toast(res.error.message, { tone: 'error' });
+    if (res.error) {
+      toast(res.error.message, { tone: 'error' });
+      return false;
+    }
     setTasks((list) => [...(list || []).filter((x) => x.id !== res.data.id), res.data]);
     setEditing(null);
     checkMilestone(res.data, t);
+    return true;
+  };
+
+  // Type a title, press Enter. It lands in whatever you're looking at.
+  const quickAdd = async (e) => {
+    e.preventDefault();
+    const title = quick.trim();
+    if (!title) return;
+    setQuick('');
+    const saved = await save({ title, status: 'todo', milestone_id: milestoneFilter, assignee_id: personOf(who)?.id });
+    if (!saved) setQuick(title);
   };
 
   // Finishing the last task of a milestone deserves a moment
@@ -247,6 +270,19 @@ export default function TasksView({ workspaceId, userId, people, readOnly, draft
         ))}
       </div>
 
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-4">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <GoSearch size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-subtle" />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a task…" aria-label="Find a task" className="input h-8 pl-8" />
+        </div>
+        <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Whose tasks" className="input h-8 w-auto max-w-[180px] py-0">
+          <option value="all">Everyone's tasks</option>
+          <option value={userId}>My tasks</option>
+          {people.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <option value="nobody">Nobody's yet</option>
+        </select>
+      </div>
+
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-auto p-4 md:grid-cols-3">
         {COLUMNS.map((col) => {
           const cards = shown.filter((t) => t.status === col.id).sort((a, b) => a.position - b.position);
@@ -266,6 +302,11 @@ export default function TasksView({ workspaceId, userId, people, readOnly, draft
                   </button>
                 )}
               </header>
+              {!readOnly && col.id === 'todo' && (
+                <form onSubmit={quickAdd} className="px-2 pb-2">
+                  <input value={quick} onChange={(e) => setQuick(e.target.value)} maxLength={200} placeholder="Add a task, press Enter" aria-label="Add a task" className="input h-8" />
+                </form>
+              )}
               <ol className="flex-1 space-y-2 px-2 pb-2">
                 {cards.map((t) => {
                   const person = personOf(t.assignee_id);
@@ -282,7 +323,23 @@ export default function TasksView({ workspaceId, userId, people, readOnly, draft
                       className={`card cursor-pointer p-3 transition-shadow hover:border-line-strong ${over === `${col.id}:${t.id}` ? 'shadow-[0_-2px_0_0_rgb(var(--brand))]' : ''} ${dragId === t.id ? 'opacity-50' : ''}`}
                       onClick={() => setEditing(t)}
                     >
-                      <p className={`text-body-sm ${t.status === 'done' ? 'text-ink-muted line-through' : 'text-ink'}`}>{t.title}</p>
+                      <div className="flex items-start gap-2">
+                        {/* A button so the keyboard can open it; the click reaches the card */}
+                        <button type="button" className={`min-w-0 flex-1 break-words text-left text-body-sm ${t.status === 'done' ? 'text-ink-muted line-through' : 'text-ink'}`}>{t.title}</button>
+                        {!readOnly && (
+                          <span onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenu
+                              label={`Move ${t.title}`}
+                              buttonClassName="-mr-1.5 -mt-1 h-7 w-7"
+                              items={COLUMNS.filter((c) => c.id !== t.status).map((c) => ({
+                                label: `Move to ${c.label}`,
+                                icon: COLUMNS.indexOf(c) > COLUMNS.findIndex((x) => x.id === t.status) ? GoArrowRight : GoArrowLeft,
+                                onSelect: () => move(t.id, c.id, null),
+                              }))}
+                            />
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         {file && (
                           <button

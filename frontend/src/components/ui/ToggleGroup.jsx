@@ -16,7 +16,7 @@ export default function ToggleGroup({ label, options, value, onChange, size = 'm
             aria-label={o.ariaLabel}
             title={o.ariaLabel}
             onClick={() => onChange(o.id)}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[4px] px-3 text-label-md transition-colors ${stretch ? 'flex-1' : ''} ${
+            className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] px-3 text-label-md transition-colors ${stretch ? 'flex-1' : ''} ${
               active ? 'bg-canvas text-ink shadow-[0_0_0_1px_rgb(var(--line-strong))]' : 'text-ink-muted hover:text-ink'
             }`}
           >

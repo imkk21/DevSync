@@ -55,18 +55,11 @@ const useWorkspaceStore = create((set, get) => ({
   fetchWorkspace: async (workspaceId) => {
     set({ loading: true, error: null });
     try {
-      const { data, error } = await supabase
-        .from('workspaces')
-        .select('*')
-        .eq('id', workspaceId)
-        .single();
-
+      const [{ data, error }, { data: members }] = await Promise.all([
+        supabase.from('workspaces').select('*').eq('id', workspaceId).single(),
+        supabase.from('workspace_members').select('*, profiles(*)').eq('workspace_id', workspaceId),
+      ]);
       if (error) throw error;
-
-      const { data: members } = await supabase
-        .from('workspace_members')
-        .select('*, profiles(*)')
-        .eq('workspace_id', workspaceId);
 
       set({ currentWorkspace: data, members: members || [], loading: false });
     } catch (error) {

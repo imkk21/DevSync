@@ -48,7 +48,7 @@ function MoreSharing({ workspace, reloadKey }) {
   useEffect(() => {
     if (!workspace.is_classroom) return;
     supabase
-      .from('workspaces').select('id, updated_at, owner_id, profiles(display_name, email)').eq('classroom_id', workspace.id).order('updated_at', { ascending: false })
+      .from('workspaces').select('id, updated_at, owner_id, profiles!workspaces_owner_id_fkey(display_name, email)').eq('classroom_id', workspace.id).order('updated_at', { ascending: false })
       .then(({ data }) => setStudents(data || []));
   }, [workspace.id, workspace.is_classroom]);
 

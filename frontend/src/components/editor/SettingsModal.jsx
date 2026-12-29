@@ -41,6 +41,9 @@ export function EditorSettingsFields() {
           <Switch label="Word wrap" hint="Wrap long lines instead of scrolling sideways." checked={s.wordWrap} onChange={(wordWrap) => s.update({ wordWrap })} />
           <Switch label="Line numbers" checked={s.lineNumbers} onChange={(lineNumbers) => s.update({ lineNumbers })} />
           <Switch label="Minimap" hint="A zoomed-out view of the file along the right edge." checked={s.minimap} onChange={(minimap) => s.update({ minimap })} />
+          <Switch label="Keep the current function in view" hint="Pins the first line of the function or class you're in to the top." checked={s.stickyScroll} onChange={(stickyScroll) => s.update({ stickyScroll })} />
+          <Switch label="Joined symbols" hint="Draws => and !== as one symbol. The text stays the same." checked={s.ligatures} onChange={(ligatures) => s.update({ ligatures })} />
+          <Switch label="Show spaces and tabs" checked={s.showWhitespace} onChange={(showWhitespace) => s.update({ showWhitespace })} />
           <Switch label="Format on save" hint="Tidy JavaScript, TypeScript, JSON, CSS and HTML when you press Save." checked={s.formatOnSave} onChange={(formatOnSave) => s.update({ formatOnSave })} />
           <Switch label="Show who wrote what" hint="A coloured bar beside each line in the colour of whoever wrote it." checked={s.authorship} onChange={(authorship) => s.update({ authorship })} />
           <Switch label="Highlight pasted code" hint="Outlines large pastes. Always on in interviews and classroom copies." checked={s.highlightPastes} onChange={(highlightPastes) => s.update({ highlightPastes })} />

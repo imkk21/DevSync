@@ -89,13 +89,20 @@ VAPID_PUBLIC_KEY=          # phone/desktop notifications: npx web-push generate-
 VAPID_PRIVATE_KEY=
 GITHUB_CLIENT_ID=          # GitHub sync: a GitHub OAuth app (see below)
 GITHUB_CLIENT_SECRET=
+REPORTS_EMAIL=             # gets an email when someone reports a group app (needs RESEND_API_KEY)
 ```
 
 **GitHub OAuth app:** GitHub › Settings › Developer settings › OAuth Apps › New OAuth App. Homepage URL: your site. Authorization callback URL: `<your API URL>/api/github/callback` (for example `https://your-api.onrender.com/api/github/callback`). Copy the Client ID, generate a client secret, and set both on the server. An OAuth app has one callback URL, so local development needs its own app pointing at `http://localhost:3001/api/github/callback`.
 
 ### Database
 
-Run every file in `supabase/migrations/` in the Supabase SQL Editor, in order (001 to 013).
+Run every file in `supabase/migrations/` in the Supabase SQL Editor, in order (001 to 014). Run a new migration before deploying the code that needs it.
+
+**Reported apps:** reports are in the `app_reports` table. To take an app down, run this with its workspace id. Its link stops working and it can't be published again until `suspended` is set back to `FALSE`.
+
+```sql
+UPDATE apps SET token = NULL, suspended = TRUE WHERE workspace_id = '<workspace id>';
+```
 
 ### 4. Run Locally
 
@@ -155,11 +162,38 @@ CI (`.github/workflows/ci.yml`) runs both plus the production build on every pus
 - 🔔 **Slack and Discord alerts** — Broken or fixed tests, finished tasks, new events and new members, posted to a channel
 - 🗓️ **Calendar feed** — A private link that puts every workspace event in Google Calendar, Apple Calendar or Outlook
 - 🐙 **GitHub** — Import a repo as a workspace, get the latest from GitHub (merged line by line with your edits), send changes back as a pull request or a commit, or put a workspace in a new repo
-- 🚀 **Group apps** — Publish a workspace's web page as an app with one link: people sign in, join and share live data without seeing the workspace. Start from the Club events template
+- 🚀 **Group apps** — Publish a workspace's web page as an app with one link: people sign in, join and share live data without seeing the workspace. Templates: club events, notices and polls, group expenses, duty rota. Reminders, QR code, earlier versions, people and data tools, spreadsheet export, copies for other groups (see [Group apps](#group-apps))
 - 🔎 **Search everything** — Workspaces, files, code, chat and tasks across every workspace you're in (press `/`)
 - 🕒 **Since you were last here** — The dashboard sums up what others did in each workspace since you left it
 - 📲 **App and notifications** — Install DevSync on a phone or desktop; mentions, replies, invites and event reminders arrive even when it's closed
 - ♿ **Accessibility** — Text size, readable font, high contrast, reduced motion, screen-reader announcements of collaborators
+
+## Group apps
+
+Any workspace with an `index.html` can be published as an app (**More › Publish as an app**). The page gets `window.devsync`:
+
+```js
+devsync.me;                                   // { id, name, admin }: admin is true for the workspace's owner and editors
+devsync.dark;                                 // true in dark mode; the page also gets <html data-theme="dark">
+
+const notes = devsync.collection('notes');    // lowercase name; only admins can write to names starting with "admin-"
+notes.subscribe((list) => draw(list));        // now, and after every change by anyone
+await notes.add({ text: 'Hello' });           // records also have id, by, byName and at
+await notes.update(id, { text: 'Hi' });
+await notes.remove(id);
+
+await devsync.calendar({ title: 'Final', at: '2027-03-01T17:00:00Z', minutes: 90, place: 'Room 12' }); // offers it for their calendar
+```
+
+To remind people a day and an hour before something, put `remind` in a record of an `admin-…` collection:
+
+```js
+remind: { at: '2027-03-01T17:00:00Z', text: 'Final' }                       // everyone in the app
+remind: { at, text, people: [userId] }                                      // these people
+remind: { at, text, to: 'signups', field: 'event' }                         // whoever added a "signups" record whose "event" is this record's id
+```
+
+Apps run in a locked-down frame: only their own files, no other websites, no access to people's DevSync accounts. An app holds up to 5,000 records of 10,000 characters each.
 
 ## Supported Languages
 

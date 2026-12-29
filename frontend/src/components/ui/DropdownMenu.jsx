@@ -26,7 +26,8 @@ export default function DropdownMenu({ items, label = 'More actions', align = 'r
     if (!open) return;
     const r = buttonRef.current.getBoundingClientRect();
     const h = menuRef.current.offsetHeight;
-    const top = r.bottom + GAP + h > window.innerHeight && r.top - GAP - h > 0 ? r.top - GAP - h : r.bottom + GAP;
+    const best = r.bottom + GAP + h > window.innerHeight && r.top - GAP - h > 0 ? r.top - GAP - h : r.bottom + GAP;
+    const top = Math.max(8, Math.min(best, window.innerHeight - h - 8)); // a long menu on a small screen scrolls
     const left = Math.min(Math.max(8, align === 'right' ? r.right - WIDTH : r.left), window.innerWidth - WIDTH - 8);
     setPos({ top, left });
     menuRef.current.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
@@ -80,7 +81,7 @@ export default function DropdownMenu({ items, label = 'More actions', align = 'r
           aria-label={label}
           onKeyDown={onKeyDown}
           style={{ width: WIDTH, top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
-          className="menu fixed z-[60] animate-scale-in"
+          className="menu fixed z-[60] max-h-[calc(100vh-16px)] animate-scale-in overflow-y-auto supports-[height:100dvh]:max-h-[calc(100dvh-16px)]"
         >
           {visible.map((item, i) =>
             item === 'divider' ? (

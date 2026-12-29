@@ -1,20 +1,27 @@
 // Run: npm run check (in frontend/)
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { appDocument, Records } from './appRuntime.js';
 import { buildHtmlPreview, inlineLocalFiles } from './workspaceFiles.js';
 import { CLUB_EVENTS } from './clubEvents.js';
+import { DUTY_ROTA, GROUP_EXPENSES, NOTICE_BOARD } from './groupApps.js';
+import { toCsv } from './appData.js';
+import { icsFor } from './calendar.js';
+import { qrMatrix } from './qr.js';
 
 // Runs a page's inline scripts the way the frame would; `sent` is what it posts to the page around it
 function run(html) {
   const sent = [];
   const listeners = {};
   const parent = { postMessage: (m) => sent.push(structuredClone(m)) };
-  const context = vm.createContext({ parent, console: { log() {}, info() {}, warn() {}, error() {} }, setTimeout, addEventListener: (type, fn) => (listeners[type] = fn) });
+  const element = () => ({ style: {}, dataset: {}, children: [], append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, querySelector: element });
+  const document = { documentElement: element(), getElementById: element, createElement: element };
+  const context = vm.createContext({ parent, document, console: { log() {}, info() {}, warn() {}, error() {} }, setTimeout, addEventListener: (type, fn) => (listeners[type] = fn) });
   context.window = context;
   for (const [, code] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) vm.runInContext(code, context);
   const deliver = (data, source = parent) => listeners.message({ source, data: { devsync: 'app', ...data } });
-  return { devsync: context.devsync, sent, deliver };
+  return { devsync: context.devsync, document, context, sent, deliver };
 }
 const settle = () => new Promise((r) => setTimeout(r));
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -69,11 +76,58 @@ await assert.rejects(notes.remove(added.id), /already removed/);
 assert.ok(!buildHtmlPreview('/index.html', '<h1>Plain page</h1>', () => undefined).includes('Content-Security-Policy'), 'ordinary pages preview as before');
 console.log('ok  the preview runs apps on throwaway data');
 
-// The template has no loose ends and its script parses
-const club = inlineLocalFiles('/index.html', files['/index.html'], (p) => files[p]);
-assert.ok(!/<link|<script[^>]*src=/.test(club), 'CSS and JS are inlined');
-for (const [, code] of club.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(code);
-console.log('ok  the club events template is complete');
+// Dark mode and the calendar reach the app and the page around it
+const dark = run(appDocument('', { id: 'u1', name: 'Ada', admin: false }, true));
+assert.equal(dark.devsync.dark, true);
+assert.equal(dark.document.documentElement.dataset.theme, 'dark');
+dark.devsync.calendar({ title: 'Final', at: '2026-12-01T10:00:00Z' });
+await settle();
+assert.deepEqual(plain(dark.sent.at(-1).args), { title: 'Final', at: '2026-12-01T10:00:00Z' });
+assert.equal(live.devsync.dark, false);
+const ics = icsFor({ id: '1', title: 'Final, part 2', starts_at: '2026-12-01T10:00:00Z', place: 'Room 1' }, 'https://x.dev/a/1');
+assert.ok(ics.includes('SUMMARY:Final\\, part 2\r\n') && ics.includes('DTEND:20261201T110000Z') && ics.includes('LOCATION:Room 1'));
+console.log('ok  apps know about dark mode and can offer calendar entries');
+
+// Every template is complete, and starts without errors
+const inlined = (template) => {
+  const byPath = Object.fromEntries(template.files.map((f) => [`/${f.path}`, f.content]));
+  const html = inlineLocalFiles('/index.html', byPath['/index.html'], (p) => byPath[p]);
+  assert.ok(!/<link|<script[^>]*src=/.test(html), `${template.id}: CSS and JS are inlined`);
+  assert.ok(template.files.some((f) => f.path === 'README.md'));
+  return html;
+};
+for (const template of [CLUB_EVENTS, NOTICE_BOARD, GROUP_EXPENSES, DUTY_ROTA]) run(appDocument(inlined(template), { id: 'u1', name: 'Ada', admin: true }));
+console.log('ok  the app templates are complete and start');
+
+// Shared expenses: nothing is lost to rounding, and paying what you owe settles it
+const money = run(appDocument(inlined(GROUP_EXPENSES), { id: 'ada', name: 'Ada', admin: false }));
+const split = ['ada', 'bo', 'cy'];
+const expense = (id, by, amount) => row(id, { what: 'x', amount, split }, { collection: 'expenses', by, byName: by });
+const spent = [expense('e1', 'ada', 1000), expense('e2', 'bo', 200), expense('bad', 'cy', 'lots')];
+money.deliver({ records: spent });
+await settle();
+const due = plain(money.context.transfers());
+assert.equal([...money.context.balances().values()].reduce((a, b) => a + b, 0), 0);
+assert.deepEqual(due, [{ from: 'cy', to: 'ada', amount: 399 }, { from: 'bo', to: 'ada', amount: 200 }]);
+money.deliver({ records: [...spent, ...due.map((d, i) => row(`p${i}`, { to: d.to, amount: d.amount }, { collection: 'payments', by: d.from }))] });
+await settle();
+assert.deepEqual(plain(money.context.transfers()), []);
+console.log('ok  shared expenses add up');
+
+// Spreadsheets: ids become names, and nothing people typed runs as a formula
+const event = row('ev1', { title: 'Final' }, { collection: 'admin-events' });
+const signups = [row('s1', { event: 'ev1', going: true, score: -5 }, { byName: '=HYPERLINK("http://x")' }), row('s2', { event: 'ev1', note: 'a, "b"' })];
+const lines = toCsv(signups, [event, ...signups]).slice(1).split('\r\n');
+assert.equal(lines[0], 'Added by,Added at,event,going,score,note');
+assert.ok(lines[1].startsWith(`"'=HYPERLINK(""http://x"")",`) && lines[1].endsWith(',Final,yes,-5,'));
+assert.ok(lines[2].endsWith(',Final,,,"a, ""b"""'));
+console.log('ok  spreadsheets are readable and safe to open');
+
+// QR codes: compared with a known-good encoder in all six sizes when written; this catches changes since
+const code = qrMatrix('https://devsyncide.vercel.app/a/UxOE2kwVlkG4x5Gq-eDRiHTS').map((r) => r.map(Number).join('')).join('\n');
+assert.equal(createHash('sha256').update(code).digest('hex').slice(0, 16), 'aebef62d7e636ad0');
+assert.throws(() => qrMatrix('x'.repeat(107)), /too long/);
+console.log('ok  QR codes are unchanged');
 
 // Records: duplicates, late replies and reloads settle on the newest state
 const r = new Records();

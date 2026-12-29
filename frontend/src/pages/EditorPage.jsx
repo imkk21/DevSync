@@ -4,7 +4,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   GoAlert, GoArrowLeft, GoCheck, GoCloudOffline, GoComment, GoCommentDiscussion, GoCommandPalette, GoEye,
   GoFileDirectory, GoHistory, GoPersonAdd, GoPlay, GoPulse, GoScreenFull, GoSearch, GoSidebarCollapse,
-  GoSidebarExpand, GoX, GoBookmark, GoDownload, GoDuplicate, GoGear, GoVideo, GoStopwatch, GoPeople, GoRepoForked, GoMortarBoard, GoPaperclip, GoDeviceCameraVideo, GoBell, GoRocket,
+  GoSidebarExpand, GoX, GoBookmark, GoDownload, GoDuplicate, GoGear, GoVideo, GoStopwatch, GoPeople, GoRepoForked, GoMortarBoard, GoPaperclip, GoDeviceCameraVideo, GoBell, GoRocket, GoCalendar, GoChecklist, GoBook, GoGraph, GoCode,
 } from 'react-icons/go';
 import useAuthStore from '../store/authStore';
 import useEditorStore from '../store/editorStore';
@@ -16,6 +16,7 @@ import FileTree from '../components/editor/FileTree';
 import EditorTabs from '../components/editor/EditorTabs';
 import CodeEditor, { EmptyState, runEditorAction } from '../components/editor/CodeEditor';
 import OutputPanel from '../components/editor/OutputPanel';
+import StatusBar from '../components/editor/StatusBar';
 import SearchPanel from '../components/editor/SearchPanel';
 import CommentsPanel from '../components/editor/CommentsPanel';
 import ChatPanel from '../components/editor/ChatPanel';
@@ -57,11 +58,11 @@ const GitHubModal = lazy(() => import('../components/workspace/GitHubModal'));
 const GlobalSearch = lazy(() => import('../components/layout/GlobalSearch'));
 
 const VIEWS = [
-  { id: 'code', label: 'Code' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'wiki', label: 'Wiki' },
-  { id: 'events', label: 'Events' },
-  { id: 'insights', label: 'Insights', owner: true },
+  { id: 'code', label: 'Code', icon: GoCode },
+  { id: 'tasks', label: 'Tasks', icon: GoChecklist },
+  { id: 'wiki', label: 'Wiki', icon: GoBook },
+  { id: 'events', label: 'Events', icon: GoCalendar },
+  { id: 'insights', label: 'Insights', owner: true, icon: GoGraph },
 ];
 const ViewLoading = () => <div className="flex h-full items-center justify-center"><LoadingSpinner size="lg" className="text-brand" /></div>;
 import { api } from '../lib/api';
@@ -79,6 +80,11 @@ import { supabase } from '../lib/supabase';
 import useResizable from '../hooks/useResizable';
 
 const isSmallScreen = () => window.matchMedia('(max-width: 767px)').matches;
+// Open tabs per workspace, remembered in this browser
+const tabsKey = (workspaceId) => `devsync:tabs:${workspaceId}`;
+const savedTabs = (workspaceId) => {
+  try { return JSON.parse(localStorage.getItem(tabsKey(workspaceId))); } catch { return null; }
+};
 const isTyping = (el) => el?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor');
 
 // Online people. Click someone to follow them: your editor goes where they go.
@@ -147,7 +153,8 @@ function SaveStatus({ connection, status, readOnly }) {
       </span>
     );
   }
-  return <div aria-live="polite" className="hidden shrink-0 lg:block">{body}</div>;
+  // Being offline matters on every screen; "Saved" can wait for a wide one
+  return <div aria-live="polite" className={connection === 'offline' ? 'shrink-0' : 'hidden shrink-0 lg:block'}>{body}</div>;
 }
 
 function WorkspaceUnavailable() {
@@ -216,6 +223,7 @@ export default function EditorPage() {
   const { currentWorkspace, members, fetchWorkspace, inviteMember, updateWorkspace, duplicateWorkspace } = useWorkspaceStore();
   const [modal, setModal] = useState(null); // share | settings | shortcuts | history | replay | checkpoint | tour
   const [palette, setPalette] = useState(null); // files | commands | line
+  const [searchPreset, setSearchPreset] = useState(null); // { query, at }: a search a command asked for
   const [imageRequest, setImageRequest] = useState(null);
   const [commentDraft, setCommentDraft] = useState(null);
   const [reacting, setReacting] = useState(null); // { fileId, line, offset }
@@ -262,28 +270,43 @@ export default function EditorPage() {
 
   // Fetch workspace, files, comments and chat
   useEffect(() => {
+    let closed = false;
     const init = async () => {
       setLoading(true);
       reset();
       const store = useEditorStore.getState();
-      await fetchWorkspace(workspaceId);
-      await fetchFiles(workspaceId);
       const [{ data: comments }, { data: messages }, { data: reactions }, { data: pastes }, { data: suggestions }] = await Promise.all([
         supabase.from('comments').select('*').eq('workspace_id', workspaceId).order('created_at'),
         supabase.from('messages').select('*').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(100),
         supabase.from('reactions').select('*').eq('workspace_id', workspaceId),
         supabase.from('paste_events').select('*').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(500),
         supabase.from('suggestions').select('*').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(300),
+        fetchWorkspace(workspaceId),
+        fetchFiles(workspaceId),
       ]);
+      if (closed) return; // left (or switched workspace) while it was loading
       store.setSuggestions(suggestions || []);
       store.setComments(comments || []);
       store.setMessages((messages || []).reverse());
       store.setReactions(reactions || []);
       store.setPastes(pastes || []);
+      store.restoreTabs(savedTabs(workspaceId));
       setLoading(false);
     };
     init();
+    return () => { closed = true; };
   }, [workspaceId, fetchWorkspace, fetchFiles, reset]);
+
+  useEffect(() => {
+    if (loading) return;
+    try {
+      localStorage.setItem(tabsKey(workspaceId), JSON.stringify({ open: openFiles.map((f) => f.id), active: activeFileId }));
+    } catch { /* storage unavailable */ }
+  }, [loading, workspaceId, openFiles.map((f) => f.id).join(), activeFileId]);
+
+  useEffect(() => {
+    if (!loading && currentWorkspace?.id === workspaceId) document.title = `${unreadChat ? `(${unreadChat}) ` : ''}${currentWorkspace.name} – DevSync`;
+  }, [loading, workspaceId, currentWorkspace?.id, currentWorkspace?.name, unreadChat]);
 
   // Links from notifications and search: ?file=<id> opens a file (at ?line=<n>), ?panel=chat opens a panel
   useEffect(() => {
@@ -427,6 +450,7 @@ export default function EditorPage() {
       .on('postgres_changes', { event: 'UPDATE', ...scope('comments') }, ({ new: row }) => store().upsertComment(row))
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'comments' }, ({ old }) => store().removeComment(old.id))
       .on('postgres_changes', { event: 'INSERT', ...scope('messages') }, ({ new: row }) => store().addMessage(row, row.user_id !== useAuthStore.getState().user?.id))
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, ({ old }) => store().removeMessage(old.id))
       .on('postgres_changes', { event: 'INSERT', ...scope('suggestions') }, ({ new: row }) => store().upsertSuggestion(row))
       .on('postgres_changes', { event: 'UPDATE', ...scope('suggestions') }, ({ new: row }) => store().upsertSuggestion(row))
       .on('postgres_changes', { event: 'INSERT', ...scope('reactions') }, ({ new: row }) => store().upsertReaction(row))
@@ -522,6 +546,10 @@ export default function EditorPage() {
       { id: 'files', label: 'Go to file…', shortcut: [MOD, 'P'], run: () => setPalette('files') },
       { id: 'line', label: 'Go to line…', shortcut: [MOD, 'G'], hidden: !activeFile, run: () => setPalette('line') },
       { id: 'search', label: 'Search in all files', shortcut: [MOD, 'Shift', 'F'], run: () => openPanel('search') },
+      { id: 'todos', label: 'Find every TODO and FIXME', run: () => { setSearchPreset({ query: '\\b(TODO|FIXME|HACK|XXX)\\b', at: Date.now() }); openPanel('search'); } },
+      { id: 'close-tab', label: 'Close this tab', shortcut: ['Alt', 'W'], hidden: !activeFile, run: () => useEditorStore.getState().closeFile(activeFileId) },
+      { id: 'close-tabs', label: 'Close all tabs', hidden: openFiles.length === 0, run: () => useEditorStore.getState().closeTabs(openFiles.map((f) => f.id)) },
+      { id: 'reopen-tab', label: 'Reopen the last closed tab', shortcut: ['Alt', 'Shift', 'T'], run: () => useEditorStore.getState().reopenTab() },
       { id: 'save', label: 'Save now', shortcut: [MOD, 'S'], hidden: !activeFile || readOnly, run: () => saveFile(activeFileId) },
       { id: 'run', label: 'Run', shortcut: [MOD, 'Enter'], hidden: !activeFile || !runnable, run: runCode },
       { id: 'format', label: 'Format document', shortcut: ['Shift', 'Alt', 'F'], hidden: !activeFile || readOnly, run: () => runEditorAction('editor.action.formatDocument') },
@@ -581,7 +609,7 @@ export default function EditorPage() {
       { id: 'shortcuts', label: 'Keyboard shortcuts', shortcut: ['?'], run: () => setModal('shortcuts') },
       { id: 'tour', label: 'Show the tour again', run: () => setModal('tour') },
     ];
-  }, [activeFile, activeFileId, files, readOnly, runnable, rightPane, zen, sidebarOpen, canEdit, isOwner, driver, rotation, presence, following, user?.id, currentWorkspace, modal, inkMode, authorship, view]);
+  }, [activeFile, activeFileId, files, openFiles, readOnly, runnable, rightPane, zen, sidebarOpen, canEdit, isOwner, driver, rotation, presence, following, user?.id, currentWorkspace, modal, inkMode, authorship, view]);
 
   // Keyboard shortcuts that work everywhere, including inside the editor
   useEffect(() => {
@@ -595,6 +623,13 @@ export default function EditorPage() {
       else if (mod && !e.shiftKey && key === 'b') action = () => setSidebarOpen((o) => !o);
       else if (mod && key === '\\') action = () => activeFileId && setRightPane(useEditorStore.getState().rightPane?.type === 'split' ? null : { type: 'split', fileId: activeFileId });
       else if (mod && key === ',') action = () => setModal('settings');
+      // e.code: Alt changes what the key types on some keyboards. Not with Ctrl: that's AltGr
+      else if (e.altKey && !mod && e.code === 'KeyW' && activeFileId) action = () => useEditorStore.getState().closeFile(activeFileId);
+      else if (e.altKey && !mod && e.shiftKey && e.code === 'KeyT') action = () => useEditorStore.getState().reopenTab();
+      else if (e.altKey && !mod && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+        const tab = useEditorStore.getState().openFiles[Number(e.code.slice(5)) - 1];
+        if (tab) action = () => useEditorStore.getState().openFile(tab);
+      }
       else if (e.key === '?' && !mod && !isTyping(e.target)) action = () => setModal('shortcuts');
       else if (e.key === 'Escape' && useEditorStore.getState().inkMode) action = () => toggleInk(false);
       if (!action) return;
@@ -616,7 +651,16 @@ export default function EditorPage() {
   const showGraph = rightPane?.type === 'graph' && graphable(activeFile);
   const followed = following && presence.find((u) => u.id === following);
 
+  const small = isSmallScreen(); // what the top bar has no room for on a phone goes in the menu
   const moreItems = [
+    ...(small ? [
+      ...views.filter((v) => v.id !== view).map((v) => ({ label: v.label, icon: v.icon, onSelect: () => setView(v.id) })),
+      'divider',
+      { label: 'All commands…', icon: GoCommandPalette, onSelect: () => setPalette('commands') },
+      { label: call ? 'Leave huddle' : 'Join the huddle', icon: GoDeviceCameraVideo, onSelect: () => (call ? setCall(null) : joinCall()) },
+      { label: 'Class wall', icon: GoMortarBoard, hidden: !(isOwner && currentWorkspace.is_classroom), onSelect: () => navigate(`/editor/${workspaceId}/wall`) },
+      'divider',
+    ] : []),
     { label: 'File history', icon: GoHistory, hidden: !activeFile, onSelect: () => setModal('history') },
     { label: 'Replay this file', icon: GoVideo, hidden: !activeFile, onSelect: () => setModal('replay') },
     { label: 'Save a checkpoint…', icon: GoBookmark, hidden: !canEdit, onSelect: () => setModal('checkpoint') },
@@ -638,7 +682,7 @@ export default function EditorPage() {
   ];
 
   return (
-    <div className="flex h-screen flex-col bg-canvas">
+    <div className="flex h-screen flex-col bg-canvas supports-[height:100dvh]:h-[100dvh]">
       {/* Top bar */}
       {!zen && (
         <header className="flex h-12 shrink-0 items-center gap-1 border-b border-line bg-canvas px-2 sm:gap-2 sm:px-3">
@@ -795,8 +839,8 @@ export default function EditorPage() {
                 })}
               </div>
               <div role="tabpanel" className="min-h-0 flex-1">
-                {sidebarPanel === 'files' && <FileTree workspaceId={workspaceId} workspaceName={currentWorkspace.name} userId={user?.id} readOnly={readOnly} />}
-                {sidebarPanel === 'search' && <SearchPanel readOnly={readOnly} />}
+                {sidebarPanel === 'files' && <FileTree workspaceId={workspaceId} workspaceName={currentWorkspace.name} userId={user?.id} readOnly={readOnly} onRetry={() => fetchFiles(workspaceId)} />}
+                {sidebarPanel === 'search' && <SearchPanel key={searchPreset?.at} preset={searchPreset?.query} readOnly={readOnly} />}
                 {sidebarPanel === 'comments' && <CommentsPanel userId={user?.id} people={people} draft={commentDraft} onDraftDone={() => setCommentDraft(null)} canEdit={canEdit} />}
                 {sidebarPanel === 'chat' && <ChatPanel workspaceId={workspaceId} userId={user?.id} people={people} canEdit={canEdit} />}
                 {sidebarPanel === 'activity' && <ActivityPanel workspaceId={workspaceId} people={people} />}
@@ -862,7 +906,7 @@ export default function EditorPage() {
               <button type="button" onClick={() => follow(null)} className="ml-auto text-label-sm underline-offset-2 hover:underline">Stop</button>
             </div>
           )}
-          <div className="flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1">
             <div className="min-w-0 flex-1">
               {activeFileId && languageForFile(activeFile?.name) === 'whiteboard' ? (
                 <Suspense fallback={<ViewLoading />}>
@@ -873,8 +917,9 @@ export default function EditorPage() {
               ) : <EmptyState />}
             </div>
             {(splitFileId || showPreview || showGraph) && (
-              <div className="relative hidden shrink-0 border-l border-line md:block" style={{ width: split.size, maxWidth: '60%' }}>
-                <div {...split.handleProps} aria-label="Resize split" className="resize-handle-x !-left-[3px] !right-auto" />
+              // On phones it covers the editor instead of sitting beside it
+              <div className="absolute inset-0 z-10 bg-canvas md:relative md:inset-auto md:z-auto md:w-[var(--split-w)] md:max-w-[60%] md:shrink-0 md:border-l md:border-line" style={{ '--split-w': `${split.size}px` }}>
+                <div {...split.handleProps} aria-label="Resize split" className="resize-handle-x !-left-[3px] !right-auto hidden md:block" />
                 {showGraph ? (
                   <PreviewPane key={`graph-${activeFile.id}`} file={activeFile} graph onClose={() => setRightPane(null)} />
                 ) : showPreview ? (
@@ -886,6 +931,7 @@ export default function EditorPage() {
             )}
           </div>
           {!zen && <OutputPanel workspaceId={workspaceId} readOnly={readOnly} />}
+          {!zen && activeFileId && <StatusBar language={language} readOnly={readOnly} onGoToLine={() => setPalette('line')} onSettings={() => setModal('settings')} />}
         </main>
 
         {zen && (
@@ -926,7 +972,7 @@ export default function EditorPage() {
       <Suspense fallback={null}>
         {call && <CallPanel call={call} onLeave={() => setCall(null)} />}
         {isOwner && modal === 'alerts' && <AlertsModal isOpen onClose={() => setModal(null)} workspaceId={workspaceId} />}
-        {canEdit && modal === 'app' && <PublishAppModal isOpen onClose={() => setModal(null)} workspaceId={workspaceId} isOwner={isOwner} />}
+        {canEdit && modal === 'app' && <PublishAppModal isOpen onClose={() => setModal(null)} workspaceId={workspaceId} workspaceName={currentWorkspace.name} isOwner={isOwner} />}
         {modal === 'github' && <GitHubModal isOpen onClose={() => setModal(null)} workspace={currentWorkspace} />}
         {modal === 'search' && <GlobalSearch isOpen onClose={() => setModal(null)} />}
       </Suspense>

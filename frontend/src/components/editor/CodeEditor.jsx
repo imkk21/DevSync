@@ -21,14 +21,12 @@ const PASTE_LINES = 4;
 const OPTIONS = {
   lineHeight: 22,
   fontFamily: "'Monaspace Neon', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-  fontLigatures: true,
   padding: { top: 12, bottom: 12 },
   scrollBeyondLastLine: false,
   smoothScrolling: true,
   cursorBlinking: 'smooth',
   cursorSmoothCaretAnimation: 'on',
   renderLineHighlight: 'all',
-  renderWhitespace: 'selection',
   bracketPairColorization: { enabled: true },
   guides: { indentation: true, bracketPairs: false },
   autoClosingBrackets: 'always',
@@ -91,6 +89,19 @@ export function EmptyState() {
     </div>
   );
 }
+
+// Things the status bar shows, sent as an event so nothing else redraws while you type
+const announceCursor = (editor, monaco) => {
+  const model = editor.getModel();
+  const position = editor.getPosition();
+  window.dispatchEvent(new CustomEvent('devsync:cursor', { detail: model && position ? {
+    line: position.lineNumber,
+    column: position.column,
+    selected: editor.getSelections().reduce((n, s) => n + model.getValueLengthInRange(s), 0),
+    lines: model.getLineCount(),
+    problems: monaco.editor.getModelMarkers({ resource: model.uri }).filter((m) => m.severity >= monaco.MarkerSeverity.Warning).length,
+  } : null }));
+};
 
 // `fileId`: the file to show. `primary`: the main editor (owns model cleanup and jump requests);
 // the split pane passes false.
@@ -266,7 +277,16 @@ export default function CodeEditor({ fileId, readOnly = false, primary = true, h
     document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
     if (primary) {
       mainEditor = editor;
-      editor.onDidDispose(() => mainEditor === editor && (mainEditor = null));
+      const announce = () => announceCursor(editor, monaco);
+      const markers = monaco.editor.onDidChangeMarkers(announce);
+      editor.onDidChangeCursorSelection(announce);
+      editor.onDidChangeModel(announce);
+      announce();
+      editor.onDidDispose(() => {
+        markers.dispose();
+        window.dispatchEvent(new CustomEvent('devsync:cursor', { detail: null }));
+        if (mainEditor === editor) mainEditor = null;
+      });
       editor.focus();
     }
     setMounted({ editor, monaco });
@@ -524,7 +544,7 @@ export default function CodeEditor({ fileId, readOnly = false, primary = true, h
     };
   }, [mounted, settings.vim, primary]);
 
-  const { fontSize, tabSize, wordWrap, minimap, lineNumbers } = settings;
+  const { fontSize, tabSize, wordWrap, minimap, lineNumbers, stickyScroll, ligatures, showWhitespace } = settings;
   const options = useMemo(() => ({
     ...OPTIONS,
     readOnly: readOnly || !ready,
@@ -533,7 +553,10 @@ export default function CodeEditor({ fileId, readOnly = false, primary = true, h
     wordWrap: wordWrap ? 'on' : 'off',
     minimap: { enabled: minimap },
     lineNumbers: lineNumbers ? 'on' : 'off',
-  }), [readOnly, ready, fontSize, tabSize, wordWrap, minimap, lineNumbers]);
+    stickyScroll: { enabled: stickyScroll },
+    fontLigatures: ligatures,
+    renderWhitespace: showWhitespace ? 'all' : 'selection',
+  }), [readOnly, ready, fontSize, tabSize, wordWrap, minimap, lineNumbers, stickyScroll, ligatures, showWhitespace]);
 
   if (!fileName) return null;
 

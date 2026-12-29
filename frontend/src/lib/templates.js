@@ -2,6 +2,7 @@
 // Files: [{ path, content, language }]; tests: [{ path, input, expected_output }].
 
 import { CLUB_EVENTS } from './clubEvents.js';
+import { NOTICE_BOARD, GROUP_EXPENSES, DUTY_ROTA } from './groupApps.js';
 
 export const TEMPLATES = [
   {
@@ -133,6 +134,9 @@ module.exports = { average };
     ],
   },
   CLUB_EVENTS,
+  NOTICE_BOARD,
+  GROUP_EXPENSES,
+  DUTY_ROTA,
 ];
 
 // ---------- Daily challenge ----------

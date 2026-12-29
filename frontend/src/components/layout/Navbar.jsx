@@ -12,6 +12,7 @@ const GlobalSearch = lazy(() => import('./GlobalSearch'));
 
 const SECTIONS = [
   { href: '#features', label: 'Features' },
+  { href: '#group-apps', label: 'Group apps' },
   { href: '#how-it-works', label: 'How it works' },
   { href: '#languages', label: 'Languages' },
 ];
@@ -124,38 +125,37 @@ export default function Navbar() {
           </div>
         )}
 
-        <div className="ml-auto hidden items-center gap-2 md:flex">
-          <ThemeMenu className="mr-1" />
+        <div className="ml-auto flex items-center gap-1 md:gap-2">
+          <ThemeMenu className="mr-1 hidden md:block" />
           {user ? (
             <>
               {pathname !== '/dashboard' && (
-                <Link to="/dashboard" className="btn btn-sm btn-secondary">Dashboard</Link>
+                <Link to="/dashboard" className="btn btn-sm btn-secondary hidden md:inline-flex">Dashboard</Link>
               )}
               <button type="button" onClick={() => setSearching(true)} className="icon-btn" aria-label="Search everything" title="Search everything (/)">
                 <GoSearch size={18} />
               </button>
               <NotificationBell />
-              <div className="ml-2">
+              <div className="ml-2 hidden md:block">
                 <UserMenu user={user} profile={profile} name={name} avatar={avatar} onSignOut={signOut} />
               </div>
             </>
           ) : (
             <>
-              <Link to="/login" className="btn btn-sm btn-ghost">Sign in</Link>
-              <Link to="/login" className="btn btn-sm btn-primary">Get started</Link>
+              <Link to="/login" className="btn btn-sm btn-ghost hidden md:inline-flex">Sign in</Link>
+              <Link to="/login" className="btn btn-sm btn-primary hidden md:inline-flex">Get started</Link>
             </>
           )}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((o) => !o)}
+            aria-expanded={mobileOpen}
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            className="icon-btn md:hidden"
+          >
+            {mobileOpen ? <GoX size={20} /> : <MenuIcon />}
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setMobileOpen((o) => !o)}
-          aria-expanded={mobileOpen}
-          aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-          className="icon-btn ml-auto md:hidden"
-        >
-          {mobileOpen ? <GoX size={20} /> : <MenuIcon />}
-        </button>
       </nav>
 
       {mobileOpen && (
@@ -183,9 +183,6 @@ export default function Navbar() {
                 <Link to="/dashboard" onClick={closeMobile} className="block rounded-md px-3 py-2.5 text-label-lg text-ink hover:bg-canvas-muted">
                   Your workspaces
                 </Link>
-                <button type="button" onClick={() => { closeMobile(); setSearching(true); }} className="block w-full rounded-md px-3 py-2.5 text-left text-label-lg text-ink hover:bg-canvas-muted">
-                  Search everything
-                </button>
                 <Link to="/review" onClick={closeMobile} className="block rounded-md px-3 py-2.5 text-label-lg text-ink hover:bg-canvas-muted">
                   Flashcards
                 </Link>

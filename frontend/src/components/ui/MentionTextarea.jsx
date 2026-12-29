@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import Avatar from './Avatar';
 
 // Textarea that suggests workspace members after "@". Enter submits (Shift+Enter for a new line).
@@ -92,9 +92,19 @@ export default function MentionTextarea({ value, onChange, onSubmit, people, pla
   );
 }
 
-// "@Name" segments emphasised in rendered text
+// Rendered text with "@Name" emphasised, links clickable, and `code` and ```blocks``` set as code
 export function withMentions(text, names) {
-  if (!names.length) return text;
-  const pattern = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'g');
-  return text.split(pattern).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold text-brand-fg">{part}</strong> : part));
+  const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const pattern = new RegExp(`(\`\`\`[\\s\\S]+?\`\`\`|\`[^\`\\n]+\`|https?://[^\\s<>"\`]+${who && `|@(?:${who})`})`, 'g');
+  return text.split(pattern).map((part, i) => {
+    if (i % 2 === 0) return part;
+    if (part.startsWith('```')) {
+      const code = part.slice(3, -3).replace(/^\w*\n/, '').trimEnd(); // the first line may name the language
+      return <code key={i} className="my-1 block overflow-x-auto whitespace-pre rounded-md border border-line bg-canvas-subtle p-2 font-mono text-code-sm">{code}</code>;
+    }
+    if (part.startsWith('`')) return <code key={i} className="rounded bg-canvas-muted px-1 font-mono text-code-sm">{part.slice(1, -1)}</code>;
+    if (part.startsWith('@')) return <strong key={i} className="font-semibold text-brand-fg">{part}</strong>;
+    const url = part.replace(part.includes('(') ? /[.,;:!?]+$/ : /[.,;:!?)]+$/, ''); // the sentence's punctuation, not the link's
+    return <Fragment key={i}><a href={url} target="_blank" rel="noopener noreferrer" className="text-brand-fg underline underline-offset-2">{url}</a>{part.slice(url.length)}</Fragment>;
+  });
 }

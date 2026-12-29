@@ -20,7 +20,7 @@ const SIGNALS = new Set(['ping', 'ink', 'ink:clear', 'board', 'call']); // relay
 const frozen = new Map(); // classroomId -> teacher's user id: students' copies are read-only
 const spectatorCounts = new Map(); // workspaceId -> number of live-stream viewers
 // Called after every successful save: (fileId, workspaceId, lastEditorId). Used by the test watcher.
-export const saveHooks = new Set(); // relayed as-is to everyone else in the workspace
+export const saveHooks = new Set();
 
 const fileRoom = (fileId) => `file:${fileId}`;
 const canEdit = (role) => role === 'owner' || role === 'editor';
@@ -168,6 +168,9 @@ export async function createVersion(fileId, workspaceId, { label, userId }) {
   await snapshot(fileId, entry, { label, userId, force: true });
   if (!io.sockets.adapter.rooms.get(fileRoom(fileId))?.size) unload(fileId, entry);
 }
+
+// Before the server stops (every deploy): write what isn't saved yet
+export const saveAll = () => Promise.all([...docs].map(([fileId, entry]) => entry.doc && save(fileId, entry)));
 
 function unload(fileId, entry, now = false) {
   clearTimeout(entry.unloadTimer);
