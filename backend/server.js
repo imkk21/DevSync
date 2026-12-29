@@ -6,6 +6,7 @@ import workspaceRoutes from './routes/workspaces.js';
 import compilerRoutes from './routes/compiler.js';
 import miscRoutes from './routes/misc.js';
 import { initCollab } from './collab.js';
+import { initApps } from './controllers/appController.js';
 import './services/testWatch.js'; // reruns tests on save in workspaces that watch them
 import './services/reminders.js'; // event reminders, checked every minute
 import { startAlerts } from './services/alerts.js';
@@ -49,6 +50,7 @@ app.get('/api/health', (req, res) => {
 });
 
 initCollab(io);
+initApps(io); // group apps: live shared data
 startAlerts(); // Slack/Discord: finished tasks and new events
 startPush(); // phone and desktop notifications for new notifications
 

@@ -1,6 +1,7 @@
 // Pure helpers over the workspace's files: search, zip, path resolution, HTML preview.
 // No Vite or React imports, so `npm run check` can test them under Node.
 import { zipSync, strToU8 } from 'fflate';
+import { appPreview, usesAppData } from './appRuntime.js';
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -83,11 +84,11 @@ addEventListener('error',function(e){send('error',[e.message+(e.lineno?' (line '
 addEventListener('unhandledrejection',function(e){send('error',['Unhandled promise rejection: '+(e.reason&&e.reason.message||e.reason)])});
 })();</script>`;
 
-// The HTML file with its local stylesheets and scripts inlined, ready for a sandboxed iframe.
+// The HTML file with its local stylesheets and scripts inlined.
 // `contentAt(path)` returns a workspace file's text, or undefined.
-export function buildHtmlPreview(htmlPath, html, contentAt) {
+export function inlineLocalFiles(htmlPath, html, contentAt) {
   const local = (url) => contentAt(resolvePath(htmlPath, url));
-  const out = html
+  return html
     .replace(/<link\b([^>]*?)\bhref=["']([^"']+)["']([^>]*)>/gi, (m, before, url, after) => {
       const css = /\brel=["']?stylesheet/i.test(before + after) ? local(url) : undefined;
       return css === undefined ? m : `<style>\n${css}\n</style>`;
@@ -96,7 +97,14 @@ export function buildHtmlPreview(htmlPath, html, contentAt) {
       const js = local(url);
       return js === undefined ? m : `<script${before}${after}>\n${js.replace(/<\/script/gi, '<\\/script')}\n</script>`;
     });
-  return /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, (h) => `${h}${CONSOLE_BRIDGE}`) : CONSOLE_BRIDGE + out;
+}
+
+// The page ready for the preview's sandboxed iframe. Pages that use app data (window.devsync) run
+// under the same rules as a published app, with throwaway data.
+export function buildHtmlPreview(htmlPath, html, contentAt) {
+  const page = inlineLocalFiles(htmlPath, html, contentAt);
+  if (usesAppData(page)) return appPreview(CONSOLE_BRIDGE + page);
+  return /<head[^>]*>/i.test(page) ? page.replace(/<head[^>]*>/i, (h) => `${h}${CONSOLE_BRIDGE}`) : CONSOLE_BRIDGE + page;
 }
 
 // ---------- Which function a line is in (overlap warning, call graph) ----------
